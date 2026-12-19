@@ -721,3 +721,24 @@ func TestTypedDefaultChecksInteractiveMultichoice(t *testing.T) {
 	assert.Equal(t, []string{"a", "c"}, got)
 	out.AwaitOutput("◉ c")
 }
+
+func TestMultichoiceRejectsWithOther(t *testing.T) {
+	terst.Quiet(t)
+	ctx := t.Context()
+	_, err := Multichoice(ctx, "Pick", []string{"one"}, WithOther("manual"))
+	if !errors.Is(err, errs.ErrWrongWidget) {
+		t.Fatal(err)
+	}
+	_, err = MultichoiceKVK(ctx, "Pick", map[string]int{"one": 1}, WithOther("manual"))
+	if !errors.Is(err, errs.ErrWrongWidget) {
+		t.Fatal(err)
+	}
+	_, err = MultichoiceKVV(ctx, "Pick", map[string]int{"one": 1}, WithOther("manual"))
+	if !errors.Is(err, errs.ErrWrongWidget) {
+		t.Fatal(err)
+	}
+	_, err = MultichoiceLazy(ctx, "Pick", lazySeq("one"), WithOther("manual"))
+	if !errors.Is(err, errs.ErrWrongWidget) {
+		t.Fatal(err)
+	}
+}

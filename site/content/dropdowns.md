@@ -3,6 +3,8 @@ title: "Dropdowns"
 weight: 40
 ---
 
+All dropdown variants return an error matching `io.EOF` on Ctrl+C or Ctrl+D. Check it with `errors.Is(err, io.EOF)`.
+
 ## Dropdown
 
 Selects a value from a typed list. Use this for the common case where you need the selected value.
@@ -31,9 +33,36 @@ A slow producer keeps the prompt usable while items arrive:
 
 {{< recorded name="choice/dropdown-lazy-slow" title="A lazy dropdown fed by a slow producer" >}}
 
+## WithOther
+
+`WithOther(name)` adds a final, filterable choice for an alternative action.
+When confirmed, the prompt clears and returns [`ErrUseOther`](options.md#common-errors),
+without retaining an answer. Ctrl+C and Ctrl+D can also be handled through
+`errors.Is(err, io.EOF)`, but adding an alternative to the choices makes it part
+of the normal application flow and lets the user choose it explicitly. The
+caller decides what to do next:
+
+```go
+server, err := tui.Dropdown(ctx, "Server", servers, tui.WithOther("Enter manually"))
+if errors.Is(err, tui.ErrUseOther) {
+    return tui.Input(ctx, "Server", tui.WithNonEmpty())
+}
+return server, err
+```
+
+A real item with the same label remains distinct. Templates and item details
+apply only to real items. Defaults resolve only against real items. An
+interactive empty list can show Other; lazy dropdowns add it after successful
+producer exhaustion. Without a terminal, only real items can answer
+implicitly. `WithOneReturn` counts Other as a choice, and Other always needs
+Enter, including when it is the only filter match. The name must not be blank.
+
 ## Confirm
 
-Renders a yes/no dropdown and returns `true` for "yes".
+Renders a yes/no dropdown and returns `true` for "yes". Ctrl+C and Ctrl+D
+produce `io.EOF` internally; `Confirm` and `Confirmf` return `false` because
+they do not expose errors. Use a dropdown if the caller needs to distinguish an
+interrupt from a "no" answer.
 
 {{< recorded name="choice/confirm" title="Confirm and Confirmf prompts" >}}
 

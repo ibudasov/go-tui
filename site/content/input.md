@@ -14,6 +14,9 @@ shown below it using the [feedback row](#feedback-row). Editing the
 text clears the feedback; moving the cursor keeps it visible. Validation runs
 again on the next Enter.
 
+Ctrl+C and Ctrl+D interrupt either prompt and return an error matching `io.EOF`;
+check it with `errors.Is(err, io.EOF)`. Context cancellation returns a context error.
+
 ## Input
 
 `Input(ctx, label, opts...)` expects a text from the user.

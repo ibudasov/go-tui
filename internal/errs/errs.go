@@ -9,6 +9,7 @@ import "errors"
 
 var (
 	ErrBug                 = errors.New("bug")
+	ErrUseOther            = errors.New("use other")
 	ErrNoItems             = errors.New("no items") // TODO: replace usages with [ErrSkip]
 	ErrInvalidState        = errors.New("invalid state")
 	ErrUnsupportedPlatform = errors.New("unsupported platform")

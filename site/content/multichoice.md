@@ -64,7 +64,7 @@ after that, arrival and default resolution preserve the user's focus.
 
 Cancel/deadline errors remain discoverable through `errors.Is` with
 `context.Canceled`/`context.DeadlineExceeded`. Ctrl-C, Ctrl-D, and input [EOF](https://en.wikipedia.org/wiki/End-of-file) use
-`io.EOF`. Aborts print no answer. I/O, template, and producer errors preserve their
+`io.EOF`; check it with `errors.Is(err, io.EOF)`. Aborts print no answer. I/O, template, and producer errors preserve their
 underlying errors. Resources are restored and the managed viewport released on
 every exit, even while the parent context remains alive.
 

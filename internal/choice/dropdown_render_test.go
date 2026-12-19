@@ -12,6 +12,7 @@ import (
 	"testing"
 	"text/template"
 
+	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/tcommon"
 	"github.com/nfx/go-tui/internal/term"
@@ -405,4 +406,61 @@ func TestThemedDropdownFullHeightFrameKeepsLabelOnScreen(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "c", got)
 	frameStaysOnScreen(t, out.String())
+}
+
+func TestDropdownOtherPublicChoices(t *testing.T) {
+	type item struct{ Name string }
+	o, out, restored := themedDropdownOpt(t, terst.ASCIITheme(), 60, "\x1b[B", "\r")
+	got, err := Dropdown(
+		t.Context(),
+		"Pick",
+		[]item{{"other"}},
+		o,
+		WithTemplate(".Name"),
+		WithOther("other"),
+		WithOneReturn(),
+	)
+	if got != (item{}) || !errors.Is(err, errs.ErrUseOther) || !*restored {
+		t.Fatalf("got %#v, %v, restored %v", got, err, *restored)
+	}
+	if strings.Contains(out.String(), "+ Pick") {
+		t.Fatal("alternative retained an answer")
+	}
+
+	o, _, _ = themedDropdownOpt(t, terst.ASCIITheme(), 60, "\r")
+	got, err = Dropdown(t.Context(), "Pick", []item{{"other"}}, o, WithTemplate(".Name"), WithOther("other"))
+	if err != nil || got.Name != "other" {
+		t.Fatalf("real item: %#v %v", got, err)
+	}
+
+	o, _, _ = themedDropdownOpt(t, terst.ASCIITheme(), 60, "\r")
+	i, err := DropdownIndex(t.Context(), "Pick", nil, o, WithOther("manual"), WithOneReturn())
+	if i != -1 || !errors.Is(err, errs.ErrUseOther) {
+		t.Fatalf("empty: %d %v", i, err)
+	}
+
+	o, _, _ = themedDropdownOpt(t, terst.ASCIITheme(), 60, "\x1b[B", "\r")
+	k, v, err := DropdownKV(t.Context(), "Pick", map[string]int{"a": 1}, o, WithOther("manual"))
+	if k != "" || v != 0 || !errors.Is(err, errs.ErrUseOther) {
+		t.Fatalf("map: %q %d %v", k, v, err)
+	}
+}
+
+func TestDropdownOtherOptionsAndAutomatic(t *testing.T) {
+	terst.Quiet(t)
+	_, err := Dropdown(t.Context(), "Pick", []string{"a", "b"}, WithOther("manual"))
+	if !errors.Is(err, errs.ErrNoTTY) {
+		t.Fatal(err)
+	}
+	got, err := Dropdown(t.Context(), "Pick", []string{"manual"}, WithOther("manual"), option.WithDefault("manual"))
+	if err != nil || got != "manual" {
+		t.Fatalf("default: %q %v", got, err)
+	}
+	_, err = Dropdown(t.Context(), "Pick", []string{"a"}, WithOther(" "))
+	if !errors.Is(err, errs.ErrInvalidOption) {
+		t.Fatal(err)
+	}
+	if Confirm(t.Context(), "Confirm", option.WithDefault(true), WithOther("manual")) {
+		t.Fatal("Confirm must reject WithOther")
+	}
 }

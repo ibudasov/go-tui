@@ -30,6 +30,9 @@ func (d *dropdown) rankByLevenstein(relevant []int, match string) {
 	}
 	sort.SliceStable(relevant, func(i, j int) bool {
 		a, b := relevant[i], relevant[j]
+		if d.isOther(a) != d.isOther(b) {
+			return !d.isOther(a)
+		}
 		if scores[a] == scores[b] {
 			return a < b
 		}

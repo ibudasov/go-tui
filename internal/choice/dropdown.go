@@ -34,6 +34,7 @@ type dropdown struct {
 	Default      any
 	HideAnswer   bool
 	OneReturn    bool
+	other        string
 
 	projection
 
@@ -126,6 +127,9 @@ func (d *dropdown) dropdownIndex(ctx context.Context) (int, error) {
 // selectIndex runs a dropdown with parsed templates and returns the original
 // item index. [dropdown.run] returns a position in d.relevant instead.
 func (d *dropdown) selectIndex(ctx context.Context) (int, error) {
+	if len(d.Items) == 0 && d.itItems == nil && (d.other == "" || !term.OutputIsTerminal(d.out)) {
+		return -1, errs.ErrNoItems
+	}
 	if !term.OutputIsTerminal(d.out) {
 		err := ctx.Err()
 		if err != nil {
@@ -137,7 +141,10 @@ func (d *dropdown) selectIndex(ctx context.Context) (int, error) {
 		}
 		return i, ctx.Err()
 	}
-	if d.OneReturn && len(d.Items) == 1 {
+	if d.itItems == nil && d.other != "" {
+		d.Items = append(slices.Clone(d.Items), otherItem{d.other})
+	}
+	if d.OneReturn && len(d.Items) == 1 && !d.isOther(0) {
 		return 0, nil
 	}
 	err := d.seedDefault()
@@ -148,7 +155,11 @@ func (d *dropdown) selectIndex(ctx context.Context) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	return d.relevant[j], nil
+	i := d.relevant[j]
+	if d.isOther(i) {
+		return -1, errs.ErrUseOther
+	}
+	return i, nil
 }
 
 // resolveAutomatic picks the entry that answers without a terminal. The
@@ -179,7 +190,11 @@ func (d *dropdown) seedDefault() error {
 		d.seedLazy = true // the entry may arrive later
 		return nil
 	}
-	matches, err := d.target.matches(d.def.Raw, d.Items)
+	items := d.Items
+	if len(items) > 0 && d.isOther(len(items)-1) {
+		items = items[:len(items)-1]
+	}
+	matches, err := d.target.matches(d.def.Raw, items)
 	if err != nil {
 		return err
 	}
@@ -217,6 +232,14 @@ func newDropdown(ctx context.Context) *dropdown {
 		theme:         theme,
 		family:        theme.Templates.Dropdown,
 	}
+}
+
+func (d *dropdown) isOther(i int) bool {
+	if i < 0 || i >= len(d.Items) {
+		return false
+	}
+	_, ok := d.Items[i].(otherItem)
+	return ok
 }
 
 // SetHideAnswer implements [option.AnswerHider].

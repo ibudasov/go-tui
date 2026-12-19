@@ -114,7 +114,7 @@ func (d *dropdown) addItem(height int, item any) error {
 	if err != nil {
 		return fmt.Errorf("set item: %w", err)
 	}
-	if d.seedLazy && !d.seeded {
+	if d.seedLazy && !d.seeded && !d.isOther(len(d.Items)-1) {
 		matches, err := d.target.matches(d.def.Raw, []any{item})
 		d.seeded = err == nil && len(matches) == 1
 		d.seedIdx = len(d.Items) - 1
@@ -326,7 +326,7 @@ func (d *dropdown) filterWith(text string, displayed, space, height int) bool {
 	prevRelevant := d.relevant
 	d.typed = []rune(text)
 	d.relevant = d.matching(text)
-	if d.OneReturn && len(d.relevant) == 1 {
+	if d.OneReturn && len(d.relevant) == 1 && !d.isOther(d.relevant[0]) {
 		return true
 	}
 	if len(d.relevant) == 0 {
@@ -348,7 +348,7 @@ func (d *dropdown) filterWith(text string, displayed, space, height int) bool {
 func (d *dropdown) pressAny(key rune, displayed, space int) bool {
 	d.typed = append(d.typed, key)
 	d.relevant = d.matching(string(d.typed))
-	if d.OneReturn && len(d.relevant) == 1 {
+	if d.OneReturn && len(d.relevant) == 1 && !d.isOther(d.relevant[0]) {
 		return true
 	}
 	if len(d.relevant) == 0 {

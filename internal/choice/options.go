@@ -5,12 +5,28 @@ package choice
 
 import (
 	"fmt"
+	"strings"
+
+	"github.com/nfx/go-tui/internal/errs"
 
 	"github.com/nfx/go-tui/internal/ansi"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/render"
 	"github.com/nfx/go-tui/theme"
 )
+
+type otherItem struct{ name string }
+
+// WithOther adds a named alternative action to a dropdown or file picker.
+func WithOther(name string) option.Opt {
+	return option.OpT(func(d *dropdown) error {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("%w: other name is blank", errs.ErrInvalidOption)
+		}
+		d.other = name
+		return nil
+	})
+}
 
 func WithOneReturn() option.Opt {
 	return option.OpT(func(d *dropdown) error {

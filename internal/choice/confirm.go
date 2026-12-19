@@ -30,7 +30,7 @@ func defaultConfirmRunner(ctx context.Context, action string, o ...option.Opt) b
 	d.target = targetOf[string]()
 	d.normalize = confirmDefault
 	err := option.Opts(o).Apply(d)
-	if err != nil {
+	if err != nil || d.other != "" {
 		return false
 	}
 	i, err := d.pick(ctx, action, []any{"Yes", "No"}) // Yes is first

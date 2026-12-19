@@ -54,13 +54,19 @@ func (d *dropdown) renderChrome() (err error) {
 // themedItem caches both item rows and returns projected content for filtering.
 // The row slots get the renderer's focus mark.
 func (d *dropdown) themedItem(i int, item any) (ansi.Text, error) {
-	content, err := d.projectContent(d.slot.value, item)
-	if err != nil {
-		return nil, err
-	}
-	details, err := d.projectDetails(d.slot.details, item)
-	if err != nil {
-		return nil, err
+	var content, details ansi.Text
+	var err error
+	if other, ok := item.(otherItem); ok {
+		content = ansi.Text(other.name)
+	} else {
+		content, err = d.projectContent(d.slot.value, item)
+		if err != nil {
+			return nil, err
+		}
+		details, err = d.projectDetails(d.slot.details, item)
+		if err != nil {
+			return nil, err
+		}
 	}
 	view := choiceView{Value: content.String(), Details: details.String(), Index: i, Active: true}
 	d.active[i], err = d.themedRow(d.slot.active, view)
@@ -174,6 +180,7 @@ func (d *dropdown) renderInit(io *term.IO) (longest int, err error) {
 		// this is a hack to make [WithDefault] + [WithOneReturn] equivalent
 		// work for dropdowns.
 		matched := d.trie.Prefix(d.oneMatch)
+		matched = slices.DeleteFunc(matched, d.isOther)
 		match := d.oneMatch
 		d.oneMatch = ""
 		if len(matched) == 1 {

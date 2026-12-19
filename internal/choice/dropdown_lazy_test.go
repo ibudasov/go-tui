@@ -629,3 +629,17 @@ func TestDropdownLazyAutomaticAnswerCancelsWhileProducerBlocked(t *testing.T) {
 		t.Fatal("prompt stayed blocked after cancellation")
 	}
 }
+
+func TestDropdownLazyOtherAfterEmptyExhaustion(t *testing.T) {
+	keys, out, opts := testIOforDropdown(t, 40, 8)
+	result := make(chan error, 1)
+	go func() {
+		_, err := DropdownLazy(t.Context(), "Pick", lazySeq(), opts, WithOther("manual"), WithOneReturn())
+		result <- err
+	}()
+	out.AwaitOutput("manual")
+	keys.Send(terst.KeyEnter)
+	if err := terst.Recv(t, result); !errors.Is(err, errs.ErrUseOther) {
+		t.Fatal(err)
+	}
+}

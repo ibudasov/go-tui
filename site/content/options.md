@@ -12,6 +12,7 @@ misplaced option fails instead of silently doing nothing.
 | [`WithDefault`](#defaults-without-a-terminal), [`WithHideAnswer`](dropdowns.md#withhideanswer) | [`Input`](input.md), [`Password`](input.md), [`Number`](number.md), [dropdowns](dropdowns.md), [multichoice](multichoice.md), [`Confirm`](dropdowns.md#confirm), [`FilePicker`](filepicker.md) |
 | [`WithNonEmpty`](input.md#withnonempty), [`WithRegex`](input.md#withregex), [`WithValidation`](input.md#withvalidation) | [`Input`](input.md), [`Password`](input.md) |
 | [`WithTemplate`](dropdowns.md#withtemplate) | [dropdowns](dropdowns.md), [multichoice](multichoice.md), [`Confirm`](dropdowns.md#confirm), [`FilePicker`](filepicker.md) |
+| [`WithOther`](dropdowns.md#withother) | [dropdowns](dropdowns.md), [`FilePicker`](filepicker.md) |
 | [`WithOneReturn`](dropdowns.md#withonereturn) | [dropdowns](dropdowns.md), [`Confirm`](dropdowns.md#confirm), [`FilePicker`](filepicker.md) |
 | [`WithStartDir`](filepicker.md#withstartdir), [`WithExtensions`](filepicker.md#withextensions), [`WithIgnoreUp`](filepicker.md#withignoreup), [`WithIgnoreDirs`](filepicker.md#withignoredirs), [`WithShowHidden`](filepicker.md#withshowhidden) | [`FilePicker`](filepicker.md) |
 | [`WithPrefixf`](spinners.md#withprefixf), [`WithKeep`](spinners.md#withkeep) | [`Spinners.Add`](spinners.md) |
@@ -21,6 +22,10 @@ misplaced option fails instead of silently doing nothing.
 [Tables](table.md) take their writer as an argument, so they accept none of the shared
 options below. Column options only shape auto-generated templates and have no
 effect when you pass an explicit row template.
+
+`ErrUseOther` signals that the user confirmed the alternative supplied by
+`WithOther`; it can be checked with `errors.Is`. It is never an automatic
+non-terminal answer.
 
 ## Defaults without a terminal
 
@@ -48,8 +53,9 @@ default, and one without it fails with `no tty`.
 
 Interactive and long-running widgets ([`Input`](input.md), [`Password`](input.md), [dropdowns](dropdowns.md), [multichoice](multichoice.md), [`Confirm`](dropdowns.md#confirm),
 [`FilePicker`](filepicker.md), [`NewSpinners`](spinners.md) and [progress bars](progressbar.md)) take a `context.Context` as the
-first argument. Cancelling it, for example on Ctrl-C or a parent shutdown,
-stops the widget and its workers. For an upper bound on interaction time,
+first argument. Cancelling it, for example on a parent shutdown, stops the
+widget and its workers. Interactive prompts also handle Ctrl+C and Ctrl+D as
+input interrupts; see the individual widget documentation. For an upper bound on interaction time,
 derive the context with `context.WithTimeout` and cancel it when done.
 
 ```go
@@ -104,6 +110,7 @@ All predefined helper functions are documented on
 
 ## Common errors
 
+- `ErrUseOther`: the user confirmed the alternative supplied by `WithOther`.
 - `ErrNoTTY`: a prompt without an explicit `WithDefault` ran where the output is not a terminal.
 - `ErrNoItems`: selection widget called with empty items.
 - `ErrInvalidOption`: nil multichoice lazy sequence, nil input validator, invalid regex pattern, or blank regex feedback message.

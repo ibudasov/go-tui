@@ -205,6 +205,9 @@ func (f *filePicker) choose(
 	entries []os.DirEntry,
 	items []any,
 ) (int, error) {
+	if len(entries) == 0 && (!term.OutputIsTerminal(d.out) || d.other == "") {
+		return -1, errs.ErrNoItems
+	}
 	if !term.OutputIsTerminal(d.out) {
 		return f.answerFromDefault(ctx, d, title, entries, items)
 	}

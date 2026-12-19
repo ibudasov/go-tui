@@ -7,6 +7,8 @@ weight: 30
 or float type, including defined types such as `type Port uint16`; `uintptr`
 is unsupported.
 
+Ctrl+C and Ctrl+D interrupt the prompt and return an error matching `io.EOF`. Check it with `errors.Is(err, io.EOF)`.
+
 {{< recorded name="prompt/number" title="Number prompts for int, defined and float types" >}}
 
 ## Without a terminal

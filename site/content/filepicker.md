@@ -4,8 +4,16 @@ weight: 60
 ---
 
 Opens an interactive file picker and returns selected path and is implemented on top of [Dropdown](dropdowns.md#dropdown).
+Ctrl+C and Ctrl+D interrupt the picker and return an error matching `io.EOF`, so you can check it with `errors.Is(err, io.EOF)`.
 
 {{< recorded name="choice/file-picker" title="Browsing directories in the file picker" >}}
+
+## WithOther
+
+[`WithOther(name)`](dropdowns.md#withother) offers an alternative in every
+directory, including empty directories. Confirming it returns an empty path and
+`ErrUseOther`. A file with the same name remains a separate choice; filesystem
+errors still propagate normally.
 
 ## WithStartDir
 

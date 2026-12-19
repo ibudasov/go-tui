@@ -40,9 +40,6 @@ func DropdownKV[K comparable, V any](
 ) (K, V, error) {
 	var zeroK K
 	var zeroV V
-	if len(items) == 0 {
-		return zeroK, zeroV, errs.ErrNoItems
-	}
 	kvs := make([]mapKV[K, V], 0, len(items))
 	for k, v := range items {
 		kvs = append(kvs, mapKV[K, V]{k, v})
@@ -70,9 +67,6 @@ func DropdownKV[K comparable, V any](
 
 func Dropdown[T any](ctx context.Context, label string, items []T, opts ...option.Opt) (T, error) {
 	var zero T
-	if len(items) == 0 {
-		return zero, errs.ErrNoItems
-	}
 	// apparently, there's no other non-reflective way around
 	anyItems := make([]any, len(items))
 	for i, v := range items {

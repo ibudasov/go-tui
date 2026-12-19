@@ -224,7 +224,7 @@ func (d *dropdown) renderLazyFrame(tio *term.IO, frame *bytes.Buffer, space *int
 func (d *dropdown) finishLazyItems(tio *term.IO, frame *bytes.Buffer, space int) (int, bool, error) {
 	d.iterDone = true
 	d.itItems = nil
-	if len(d.Items) == 0 {
+	if len(d.Items) == 0 && d.other == "" {
 		clearErr := d.clearFrame(tio, frame, space)
 		if clearErr != nil {
 			return -1, false, errors.Join(io.EOF, clearErr)
@@ -239,7 +239,13 @@ func (d *dropdown) finishLazyItems(tio *term.IO, frame *bytes.Buffer, space int)
 		}
 		return -1, false, err
 	}
-	if d.OneReturn && len(d.relevant) == 1 {
+	if d.other != "" {
+		err = d.addItem(tio.Height, otherItem{d.other})
+		if err != nil {
+			return -1, false, err
+		}
+	}
+	if d.OneReturn && len(d.relevant) == 1 && !d.isOther(d.relevant[0]) {
 		d.emit(dropdownConfirmed{Selected: d.relevant[0]})
 		err := d.clearFrame(tio, frame, space)
 		if err != nil {
@@ -247,7 +253,7 @@ func (d *dropdown) finishLazyItems(tio *term.IO, frame *bytes.Buffer, space int)
 		}
 		return 0, false, nil
 	}
-	return -1, false, nil
+	return -1, d.other != "", nil
 }
 
 // validateLazySeed checks a typed default against the complete sequence: it

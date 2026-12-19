@@ -26,6 +26,7 @@ import (
 var (
 	ErrBug                 = errs.ErrBug
 	ErrNoItems             = errs.ErrNoItems
+	ErrUseOther            = errs.ErrUseOther
 	ErrInvalidState        = errs.ErrInvalidState
 	ErrUnsupportedPlatform = errs.ErrUnsupportedPlatform
 	ErrWrongWidget         = errs.ErrWrongWidget
@@ -179,6 +180,9 @@ func DropdownIndex(ctx context.Context, label string, items []any, o ...option.O
 func WithHideAnswer() option.Opt {
 	return option.WithHideAnswer()
 }
+
+// WithOther adds a choice for a caller-owned alternative action.
+func WithOther(name string) option.Opt { return choice.WithOther(name) }
 
 func WithOneReturn() option.Opt {
 	return choice.WithOneReturn()

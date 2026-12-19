@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/term"
 )
@@ -73,9 +72,6 @@ func FilePicker(ctx context.Context, title string, o ...option.Opt) (string, err
 		entries, err := f.list(dirName)
 		if err != nil {
 			return "", err
-		}
-		if len(entries) == 0 {
-			return "", errs.ErrNoItems
 		}
 		if d == nil {
 			d, err = f.nextDropdown(ctx, o)

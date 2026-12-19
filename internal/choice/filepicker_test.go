@@ -380,3 +380,14 @@ func TestFilePickerSplitsOptionsBetweenParts(t *testing.T) {
 	assert.True(t, d.HideAnswer)
 	assert.Equal(t, writer, d.out)
 }
+
+func TestFilePickerOtherInEmptyDirectory(t *testing.T) {
+	o, out, restored := themedDropdownOpt(t, terst.ASCIITheme(), 40, "\r")
+	got, err := FilePicker(t.Context(), "File", WithStartDir(t.TempDir()), o, WithOther("manual"))
+	if got != "" || !errors.Is(err, errs.ErrUseOther) || !*restored {
+		t.Fatalf("%q %v restored %v", got, err, *restored)
+	}
+	if strings.Contains(out.String(), "+ File") {
+		t.Fatal("alternative retained an answer")
+	}
+}
