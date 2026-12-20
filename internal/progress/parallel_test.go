@@ -356,7 +356,11 @@ func TestThemedParallelProgressCancel(t *testing.T) {
 
 func TestThemedParallelProgressRenderError(t *testing.T) {
 	th := theme.New()
-	th.Funcs = template.FuncMap{"boom": func() (string, error) { return "", errors.New("boom") }}
+	rendered := make(chan struct{})
+	th.Funcs = template.FuncMap{"boom": func() (string, error) {
+		close(rendered)
+		return "", errors.New("boom")
+	}}
 	th.Progress.Label = `{{ if eq .Current 1 }}{{ boom }}{{ end }}{{ .Label }}`
 	terst.UseTheme(t, th)
 	items := make([]int, 64)
@@ -377,6 +381,7 @@ func TestThemedParallelProgressRenderError(t *testing.T) {
 	// the only worker added the first item before taking the second
 	receiveN(t, second, 1)
 	r.tick(time.Second)
+	receiveN(t, rendered, 1)
 	close(gate)
 	out, err := r.wait(t)
 	// nothing was drawn, so nothing is cleared
