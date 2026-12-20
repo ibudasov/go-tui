@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -45,6 +46,8 @@ type table struct {
 	autoTemplate     bool
 	suppressHeaders  bool
 	multilineCells   bool
+	sortCompare      func(any, any) int
+	sortRows         []any
 
 	// theme is captured at construction, and bound to w before options run.
 	theme        *render.Compiled
@@ -128,6 +131,27 @@ func newTableFor(rt reflect.Type, w io.Writer, rowTmpl string, o ...option.Opt) 
 	}
 
 	return t, nil
+}
+
+func (t *table) add(v any) error {
+	if t.sortCompare != nil {
+		t.sortRows = append(t.sortRows, v)
+		return nil
+	}
+	return t.Append(v)
+}
+
+func (t *table) finish() error {
+	if t.sortCompare != nil {
+		slices.SortStableFunc(t.sortRows, t.sortCompare)
+		for _, v := range t.sortRows {
+			err := t.Append(v)
+			if err != nil {
+				return fmt.Errorf("row %d: append: %w", t.consumed, err)
+			}
+		}
+	}
+	return t.flush(true)
 }
 
 // bind captures the installed theme and binds it to the writer without

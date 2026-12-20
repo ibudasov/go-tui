@@ -276,6 +276,7 @@ func FilePicker(ctx context.Context, title string, o ...option.Opt) (string, err
 // Column widths lock after the first batch, scales rank the values seen so
 // far, and written rows are never repainted. The theme and the writer's
 // capabilities are captured before the first row, and hold for every batch.
+// WithSortBy collects all rows before rendering instead of streaming them.
 func TableIter[T any](w io.Writer, rowTmpl string, iterator iter.Seq2[T, error], o ...option.Opt) error {
 	return table.TableIter[T](w, rowTmpl, iterator, o...)
 }
@@ -290,6 +291,15 @@ func TableAuto[T any](w io.Writer, iterator []T, o ...option.Opt) error {
 
 func Facts[T any](w io.Writer, data T, o ...option.Opt) error {
 	return table.Facts[T](w, data, o...)
+}
+
+// WithSortBy sorts rows stably by field name, nested field path, or header.
+// Keys are applied in order and may end in "asc" or "desc" (case insensitive);
+// the default is ascending. It supports strings, booleans, numbers and
+// [time.Time]. Nil pointers sort first in ascending order. TableIter collects all
+// rows before rendering.
+func WithSortBy(name ...string) option.Opt {
+	return table.WithSortBy(name...)
 }
 
 func WithColumnTypeFormat[T any](fn func(v T) string) option.Opt {

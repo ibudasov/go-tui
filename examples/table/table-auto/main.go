@@ -20,14 +20,15 @@ type Service struct {
 
 func main() {
 	services := []Service{
+		{"auth", "eu-west", 35, 0.9998, 0.0, time.Now().Add(-72 * time.Hour), "w"},
 		{"api", "eu-west", 120, 0.9991, 0.012, time.Now().Add(-2 * time.Hour), "x"},
 		{"web", "us-east", 80, 0.9999, -0.003, time.Now().Add(-26 * time.Hour), "y"},
 		{"jobs", "ap-south", 450, 0.9912, 0.045, time.Now().Add(-5 * time.Minute), "z"},
-		{"auth", "eu-west", 35, 0.9998, 0.0, time.Now().Add(-72 * time.Hour), "w"},
 	}
 
-	// TableAuto derives columns from struct fields, and the options tweak them.
+	// Sort by region, then by latency descending within each region.
 	err := tui.TableAuto(os.Stdout, services,
+		tui.WithSortBy("Region asc", "Latency desc"),
 		tui.WithSkipColumns("Internal"),
 		tui.WithFloat64AsPercent(),             // every float64 as a percentage
 		tui.WithColumnGreenRedScale("Latency"), // low is green, high is red
@@ -48,13 +49,6 @@ func main() {
 		tui.WithFloat64AsPercentPositiveColored(),
 		tui.WithColumnRedGreenScale("Uptime"),
 	)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println()
-
-	// Facts prints a single struct as a vertical list of field: value pairs.
-	err = tui.Facts(os.Stdout, services[0], tui.WithSkipColumns("Internal"))
 	if err != nil {
 		panic(err)
 	}

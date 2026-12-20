@@ -5,7 +5,10 @@ package table
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,168 @@ import (
 	"github.com/nfx/go-tui/internal/assert"
 	"github.com/nfx/go-tui/terst"
 )
+
+func TestWithSortBy(t *testing.T) {
+	type row struct {
+		Name string
+		Rank int
+	}
+	data := []row{{"first", 2}, {"low", 1}, {"second", 2}}
+	compare := WithSortBy("Rank")
+	tests := []struct {
+		name string
+		run  func(*bytes.Buffer) error
+	}{
+		{"auto", func(b *bytes.Buffer) error { return TableAuto(b, data, compare) }},
+		{"template", func(b *bytes.Buffer) error { return Table(b, "{{.Name}}", data, compare) }},
+		{"iterator", func(b *bytes.Buffer) error {
+			return TableIter(b, "{{.Name}}", func(yield func(row, error) bool) {
+				for _, v := range data {
+					if !yield(v, nil) {
+						return
+					}
+				}
+			}, compare)
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			err := tc.run(&b)
+			assert.NoError(t, err)
+			out := b.String()
+			assert.Contains(t, out, "low")
+			assert.Contains(t, out, "first")
+			assert.Contains(t, out, "second")
+			assert.True(t, strings.Index(out, "low") < strings.Index(out, "first"))
+			assert.True(t, strings.Index(out, "first") < strings.Index(out, "second"))
+			assert.Equal(t, "first", data[0].Name)
+		})
+	}
+}
+
+func TestWithSortByBuffersIterator(t *testing.T) {
+	type row struct{ Value int }
+	var b bytes.Buffer
+	err := TableIter(&b, "{{.Value}}", func(yield func(row, error) bool) {
+		for i := 12; i >= 0; i-- {
+			if !yield(row{Value: i}, nil) {
+				return
+			}
+			assert.Equal(t, "", b.String())
+		}
+	}, WithSortBy("Value"))
+	assert.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	assert.Equal(t, 14, len(lines))
+	for i, line := range lines[1:] {
+		assert.Equal(t, strconv.Itoa(i), strings.TrimSpace(line))
+	}
+}
+
+func TestWithSortByErrors(t *testing.T) {
+	type row struct{ Name string }
+	var b bytes.Buffer
+	err := TableAuto(&b, []row{}, WithSortBy())
+	assert.Error(t, err)
+	err = TableAuto(&b, []row{}, WithSortBy("Missing"))
+	assert.Error(t, err)
+	err = TableAuto(&b, []row{}, WithSortBy("Name", "Missing"))
+	assert.Error(t, err)
+	type ambiguous struct {
+		A string `header:"Same"`
+		B string `header:"Same"`
+	}
+	err = TableAuto(&b, []ambiguous{}, WithSortBy("Same"))
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "ambiguous")
+	type unsupported struct {
+		Values []string `header:"VALUES"`
+	}
+	err = TableAuto(&b, []unsupported{}, WithSortBy("Values"))
+	assert.Error(t, err)
+	err = Facts(&b, row{}, WithSortBy("Name"))
+	assert.Error(t, err)
+	fetchErr := errors.New("fetch failed")
+	err = TableIter(&b, "{{.Name}}", func(yield func(row, error) bool) {
+		if yield(row{Name: "one"}, nil) {
+			yield(row{}, fetchErr)
+		}
+	}, WithSortBy("Name"))
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "row 1: fetch")
+	assert.Equal(t, "", b.String())
+}
+
+func TestWithSortByMultipleColumns(t *testing.T) {
+	type row struct {
+		ID    string
+		Group string `header:"Team Name"`
+		Rank  int    `header:"Order"`
+	}
+	rows := []row{
+		{ID: "a", Group: "z", Rank: 2},
+		{ID: "b", Group: "a", Rank: 1},
+		{ID: "c", Group: "a", Rank: 3},
+		{ID: "d", Group: "a", Rank: 3},
+	}
+	for _, keys := range [][]string{{"Team Name ASC", "Order DeSc"}, {"Group asc", "Rank desc"}} {
+		var b bytes.Buffer
+		err := Table(&b, "{{.ID}}", rows, WithSortBy(keys...))
+		assert.NoError(t, err)
+		lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+		assert.Equal(t, 5, len(lines))
+		for i, expected := range []string{"c", "d", "b", "a"} {
+			assert.Equal(t, expected, strings.TrimSpace(lines[i+1]))
+		}
+	}
+}
+
+func TestWithSortByColumnTypes(t *testing.T) {
+	type nested struct{ Value int }
+	type row struct {
+		Name     string
+		Text     string
+		Signed   int64
+		Unsigned uint64
+		Float    float64
+		Flag     bool
+		When     time.Time
+		Nested   *nested
+	}
+	rows := []row{
+		{
+			Name:     "high",
+			Text:     "z",
+			Signed:   10,
+			Unsigned: math.MaxUint64,
+			Float:    2,
+			Flag:     true,
+			When:     time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+			Nested:   &nested{Value: 2},
+		},
+		{
+			Name:     "low",
+			Text:     "a",
+			Signed:   -2,
+			Unsigned: 2,
+			Float:    math.NaN(),
+			Flag:     false,
+			When:     time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+		},
+	}
+	for _, name := range []string{"Text", "Signed", "Unsigned", "Float", "Flag", "When", "Nested.Value"} {
+		t.Run(name, func(t *testing.T) {
+			var b bytes.Buffer
+			err := Table(&b, "{{.Name}}", rows, WithSortBy(name))
+			assert.NoError(t, err)
+			out := b.String()
+			assert.Contains(t, out, "low")
+			assert.Contains(t, out, "high")
+			assert.True(t, strings.Index(out, "low") < strings.Index(out, "high"))
+		})
+	}
+}
 
 func TestWithColumnTypeFormat(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.05873242}}

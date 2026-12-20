@@ -48,6 +48,16 @@ Most examples have a demo recording. The `recorded` shortcode renders both as
 `example`, so `func`, `section`, `lines` and `trim` work as above. Use the
 plain `example` shortcode for examples without a recording.
 
+To regenerate a recording and the examples index, run:
+
+```bash
+cd examples
+./update.sh table/table-auto
+```
+
+The recording defaults to an 80-by-36 terminal. Set `TUI_RECORD_SIZE` to use a
+different size, such as `TUI_RECORD_SIZE=80x24 ./update.sh table/table-auto`.
+
 ## Cross-linking API references
 
 When prose mentions an API symbol or option, link it to the heading that

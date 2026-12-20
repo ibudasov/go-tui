@@ -18,6 +18,7 @@ Wide characters, emoji and escape sequences are measured in columns, and multili
 
 Consumes an iterator (`iter.Seq2`) and renders rows incrementally.
 Iterator fetch errors are reported with row numbers.
+`WithSortBy` collects the entire iterator before rendering, so use it with a finite iterator.
 
 {{< recorded name="table/table-iter" title="Rows streaming into a table from an iterator" >}}
 
@@ -25,9 +26,33 @@ Iterator fetch errors are reported with row numbers.
 
 Auto-generates a row template from struct metadata.
 Use this for quick tabular output with minimal setup.
-`TableAuto` takes options to skip, include, format and color columns, and `Facts` prints a single struct.
+`TableAuto` takes options to skip, include, format and color columns.
 
-{{< recorded name="table/table-auto" title="Automatic tables with column options and facts" >}}
+Sort services by region, then by latency from highest to lowest within each
+region:
+
+```go
+err := tui.TableAuto(os.Stdout, services,
+    tui.WithSortBy("Region asc", "Latency desc"),
+)
+```
+
+Use `WithSortBy` with `Table`, `TableAuto`, or `TableIter` to sort by multiple
+columns in priority order. Each column can
+be a struct field, nested field path, or header (including a `header` tag).
+The optional direction is case insensitive and defaults to ascending. Strings,
+booleans, numbers and `time.Time` are supported; nil pointers sort first in
+ascending order. Equal rows retain their input order, and the input slice is
+not changed. Field names take precedence over headers; duplicate headers are
+rejected as ambiguous.
+
+{{< recorded name="table/table-auto" title="Automatic tables with column options" >}}
+
+## Facts
+
+`Facts` prints a single struct as a vertical list of fields and values.
+
+{{< example name="table/facts" >}}
 
 ## Header inference and tags
 

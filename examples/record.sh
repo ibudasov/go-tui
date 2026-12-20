@@ -13,7 +13,7 @@ rm -f "$WORKSPACE/.bin/demo.cast"
 "$WORKSPACE/.bin/asciinema" rec \
     --command "go run main.go" \
     --capture-input \
-    --window-size 80x24 \
+    --window-size "${TUI_RECORD_SIZE:-80x24}" \
     "$WORKSPACE/.bin/demo.cast"
 "$WORKSPACE/.bin/agg" "$WORKSPACE/.bin/demo.cast" "$GIF"
 rm -f "$WORKSPACE/.bin/demo.cast"
