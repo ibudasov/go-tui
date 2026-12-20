@@ -323,8 +323,8 @@ func TestWithMaxWidthRejectsNonPositive(t *testing.T) {
 		Name string
 	}
 	err := Facts(buf, row{Name: "A"}, WithMaxWidth(0))
-	assert.ErrorIs(t, err, errs.ErrInvalidState)
+	assert.ErrorIs(t, err, errs.ErrInvalidOption)
 
 	err = Facts(buf, row{Name: "A"}, WithMaxWidth(-1))
-	assert.ErrorIs(t, err, errs.ErrInvalidState)
+	assert.ErrorIs(t, err, errs.ErrInvalidOption)
 }

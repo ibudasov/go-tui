@@ -317,7 +317,7 @@ func TestDropdownKVEmpty(t *testing.T) {
 	result := <-res
 	assert.Equal(t, "", result.key)
 	assert.Equal(t, 0, result.value)
-	assert.Equal(t, errs.ErrNoItems, result.err)
+	assert.ErrorIs(t, result.err, errs.ErrSkip)
 }
 
 func TestDropdownKVSingleItem(t *testing.T) {
@@ -992,7 +992,7 @@ func TestDropdownOneReturn(t *testing.T) {
 	_, err = Dropdown(ctx, "Pick", []string{"a", "b"}, WithOneReturn())
 	assert.ErrorIs(t, err, errs.ErrNoTTY)
 	_, err = Dropdown(ctx, "Pick", []string{}, WithOneReturn())
-	assert.ErrorIs(t, err, errs.ErrNoItems)
+	assert.ErrorIs(t, err, errs.ErrSkip)
 	_, err = Dropdown(ctx, "Pick", []string{"a"}, WithOneReturn(), WithTemplate("{{"))
 	assert.Error(t, err)
 	cctx, cancel := context.WithCancel(ctx)

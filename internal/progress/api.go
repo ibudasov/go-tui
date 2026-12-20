@@ -27,7 +27,7 @@ func WithFormatRate(f func(float64) string) option.Opt {
 func WithWorkers(workers int) option.Opt {
 	return option.OpT(func(p *Progressbar) error {
 		if workers <= 0 {
-			return fmt.Errorf("%w: workers must be greater than 0", errs.ErrInvalidState)
+			return fmt.Errorf("%w: workers must be greater than 0", errs.ErrInvalidOption)
 		}
 		p.workers = workers
 		return nil

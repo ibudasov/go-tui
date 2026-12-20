@@ -25,12 +25,26 @@ import (
 
 var (
 	ErrBug                 = errs.ErrBug
-	ErrNoItems             = errs.ErrNoItems
 	ErrUseOther            = errs.ErrUseOther
-	ErrInvalidState        = errs.ErrInvalidState
 	ErrUnsupportedPlatform = errs.ErrUnsupportedPlatform
-	ErrWrongWidget         = errs.ErrWrongWidget
-	ErrSkip                = errs.ErrSkip
+	// ErrWrongWidget indicates an option was applied to an unsupported widget.
+	//
+	// Deprecated: use [ErrBug].
+	ErrWrongWidget = errs.ErrWrongWidget
+	// ErrInvalidState is retained for compatibility and is no longer returned.
+	//
+	// Deprecated: use [ErrInvalidOption] or [ErrBug], depending on the cause.
+	ErrInvalidState = errs.ErrInvalidState
+	// ErrSkip indicates that a selection has no items or a progress item should be skipped.
+	ErrSkip = errs.ErrSkip
+	// ErrNoItems indicates a selection has no items.
+	//
+	// Deprecated: use [ErrSkip].
+	ErrNoItems = errs.ErrNoItems
+	// ErrEmptyLazyResult indicates a lazy selection source returned no items.
+	//
+	// Deprecated: use [ErrSkip].
+	ErrEmptyLazyResult = errs.ErrEmptyLazyResult
 	// ErrNoTTY is returned when a prompt needs a terminal and there is none.
 	ErrNoTTY = errs.ErrNoTTY
 	// ErrSpinnerStopped is returned when a child is added to a spinner that has
@@ -38,8 +52,6 @@ var (
 	ErrSpinnerStopped = spinner.ErrSpinnerStopped
 	// ErrNoSpace is returned when the terminal is too small to draw the widget.
 	ErrNoSpace = errs.ErrNoSpace
-	// ErrEmptyLazyResult is empty lazy result.
-	ErrEmptyLazyResult = errs.ErrEmptyLazyResult
 	// ErrInvalidOption identifies invalid configuration values.
 	ErrInvalidOption = errs.ErrInvalidOption
 )

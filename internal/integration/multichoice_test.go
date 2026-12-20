@@ -7,13 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/nfx/go-tui/theme"
 	"io"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nfx/go-tui/theme"
 
 	tui "github.com/nfx/go-tui"
 	"github.com/nfx/go-tui/internal/assert"
@@ -218,15 +219,15 @@ func TestMultichoiceErrors(t *testing.T) {
 		})
 	}
 	_, err := tui.Multichoice(t.Context(), "Empty", []string(nil))
-	if !errors.Is(err, tui.ErrNoItems) {
+	if !errors.Is(err, tui.ErrSkip) {
 		t.Fatal(err)
 	}
 	_, err = tui.MultichoiceKVK(t.Context(), "Empty", map[int]int{})
-	if !errors.Is(err, tui.ErrNoItems) {
+	if !errors.Is(err, tui.ErrSkip) {
 		t.Fatal(err)
 	}
 	got, err := tui.Multichoice(t.Context(), "Wrong", []string{"one"}, tui.WithOneReturn())
-	if got != nil || !errors.Is(err, tui.ErrWrongWidget) {
+	if got != nil || !errors.Is(err, tui.ErrBug) {
 		t.Fatal(got, err)
 	}
 	got, err = tui.Multichoice(t.Context(), "Bad", []string{"one"}, tui.WithTemplate("{{"))

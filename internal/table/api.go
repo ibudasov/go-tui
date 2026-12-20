@@ -196,7 +196,7 @@ func WithSkipColumns(names ...string) option.Opt {
 func WithMaxWidth(chars int) option.Opt {
 	return option.OpT(func(t *table) error {
 		if chars <= 0 {
-			return fmt.Errorf("%w: max width must be greater than 0", errs.ErrInvalidState)
+			return fmt.Errorf("%w: max width must be greater than 0", errs.ErrInvalidOption)
 		}
 		t.maxWidth = chars
 		t.maxWidthExplicit = true

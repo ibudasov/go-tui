@@ -205,7 +205,7 @@ func TestNewTransformProgressBarInvalidOptionSkipsCallback(t *testing.T) {
 		calls.Add(1)
 		return v, nil
 	}, WithWorkers(0))
-	assert.ErrorIs(t, err, errs.ErrInvalidState)
+	assert.ErrorIs(t, err, errs.ErrInvalidOption)
 	assert.True(t, got == nil)
 	assert.Equal(t, int64(0), calls.Load())
 }

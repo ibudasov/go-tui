@@ -121,7 +121,7 @@ without reading input or printing anything, and fails otherwise:
 - with [`WithOneReturn`](#withonereturn), a single item is returned without a default, ahead of any hint.
 
 [`DropdownLazy`](#dropdownlazy) consumes the whole sequence first, so a later duplicate or a late
-producer error is not hidden; an empty sequence is [`ErrEmptyLazyResult`](options.md#common-errors).
+producer error is not hidden; an empty sequence is [`ErrSkip`](options.md#common-errors).
 
 [`Confirm`](#confirm) keeps its `bool` result and cannot show errors: [`WithDefault(true)`](options.md#defaults-without-a-terminal) or
 `"Yes"` returns true, [`WithDefault(false)`](#withdefault) or `"No"` false, and no default, an

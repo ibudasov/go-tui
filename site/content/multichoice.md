@@ -16,7 +16,7 @@ remain independently selectable; values need not be comparable. Do not mutate
 the input or referenced item internals concurrently.
 No checks is a valid answer. Success always returns a fresh, non-nil
 slice, including an empty slice. Every error returns a nil slice. Empty input
-returns [`ErrNoItems`](options.md#common-errors).
+returns [`ErrSkip`](options.md#common-errors).
 
 {{< recorded name="choice/multichoice" title="Toggling services in a multichoice prompt" >}}
 
@@ -29,7 +29,7 @@ keys have unspecified relative order; pass an ordered slice to
 [`Multichoice`](#multichoice) when a total order matters. When both keys and
 values are needed from one interaction, call `MultichoiceKVK` and look up the
 values in the unchanged map. Empty input returns
-[`ErrNoItems`](options.md#common-errors).
+[`ErrSkip`](options.md#common-errors).
 
 {{< recorded name="choice/multichoice-kvk" title="Selecting map keys in a multichoice prompt" >}}
 
@@ -47,7 +47,7 @@ map values remain independently selectable, because each row is a key.
 `MultichoiceLazy(ctx, label, iter.Seq2[T, error], opts...)` returns `[]T` in
 producer arrival order after the finite sequence finishes. A nil sequence
 returns [`ErrInvalidOption`](options.md#common-errors); an empty completed
-sequence returns [`ErrEmptyLazyResult`](options.md#common-errors).
+sequence returns [`ErrSkip`](options.md#common-errors).
 Choices appear progressively. Enter is disabled until successful exhaustion;
 Enter during loading is not queued. Producer errors, including late errors,
 abort with a nil result.
@@ -130,7 +130,7 @@ cancellation. Bracketed-paste terminal mode is enabled only during this prompt.
 
 Multichoice accepts the same [`WithTemplate`](dropdowns.md#withtemplate) as dropdown. Its label, rows, count
 and answer line come from the `Multichoice` theme slots.
-[`WithOneReturn`](dropdowns.md#withonereturn) is unsupported and returns [`ErrWrongWidget`](options.md#common-errors).
+[`WithOneReturn`](dropdowns.md#withonereturn) is unsupported and returns [`ErrBug`](options.md#common-errors).
 
 ```go
 type Service struct { Name, Region string }

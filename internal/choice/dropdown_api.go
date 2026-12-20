@@ -125,7 +125,7 @@ func DropdownLazy[V any](ctx context.Context, label string, itemFn iter.Seq2[V, 
 	}
 	valid, ok := item.(V)
 	if !ok && item != nil { // should never happen
-		return zero, fmt.Errorf("%w: expected %T, got %T", errs.ErrInvalidState, valid, item)
+		return zero, fmt.Errorf("%w: expected %T, got %T", errs.ErrBug, valid, item)
 	}
 	return valid, nil
 }

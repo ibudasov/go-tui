@@ -55,7 +55,7 @@ func TestDropdownHandleLazyItemEmpty(t *testing.T) {
 	tio := tcommon.FixedTermIO(20, 6).IO()
 	frame := &bytes.Buffer{}
 	_, _, err := d.handleLazyItem(tio, frame, 1, itPair{}, false)
-	assert.ErrorIs(t, err, errs.ErrEmptyLazyResult)
+	assert.ErrorIs(t, err, errs.ErrSkip)
 }
 
 func TestDropdownHandleLazyItemError(t *testing.T) {
@@ -400,7 +400,7 @@ func TestDropdownLazyEmptySequence(t *testing.T) {
 		}{value, err}
 	}()
 	res := <-resCh
-	assert.ErrorIs(t, res.err, errs.ErrEmptyLazyResult)
+	assert.ErrorIs(t, res.err, errs.ErrSkip)
 	assert.Equal(t, "", res.value)
 }
 
@@ -565,7 +565,7 @@ func TestDropdownLazyDefaults(t *testing.T) {
 	assert.ErrorIs(t, err, late)
 
 	_, err = DropdownLazy(ctx, "Pick", seq[string](&started, nil), option.WithDefault("a"))
-	assert.ErrorIs(t, err, errs.ErrEmptyLazyResult)
+	assert.ErrorIs(t, err, errs.ErrSkip)
 
 	got, err = DropdownLazy(ctx, "Pick", seq(&started, nil, "only"), WithOneReturn())
 	assert.NoError(t, err)

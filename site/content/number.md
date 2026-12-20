@@ -57,7 +57,7 @@ Cancellation or errors return T's zero value.
 
 Only [`WithDefault`](options.md#defaults-without-a-terminal), `WithAtLeast`, `WithAtMost`, `WithInput` and `WithOutput` apply;
 other [input](input.md) options, such as [`WithValidation`](input.md#withvalidation) and [`WithRegex`](input.md#withregex),
-fail with [`ErrWrongWidget`](options.md#common-errors).
+fail with [`ErrBug`](options.md#common-errors).
 
 `WithAtLeast` and `WithAtMost` set inclusive bounds of any numeric type, compared
 exactly (`WithAtMost(0.1)` accepts a `float32` `0.1`). Enter rejects values outside

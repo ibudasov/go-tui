@@ -286,7 +286,7 @@ func TestTableRejectsOptionsOfOtherWidgets(t *testing.T) {
 	}
 	data := []item{{Name: "a"}}
 	err := TableAuto(&bytes.Buffer{}, data, option.WithHideAnswer())
-	assert.ErrorIs(t, err, errs.ErrWrongWidget)
+	assert.ErrorIs(t, err, errs.ErrBug)
 	assert.Contains(t, err.Error(), "need option.AnswerHider, got *table.table")
 
 	err = TableAuto(&bytes.Buffer{}, data, option.WithDefault("a"))

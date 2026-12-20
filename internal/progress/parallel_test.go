@@ -27,7 +27,7 @@ import (
 func TestWithWorkersRejectsNonPositive(t *testing.T) {
 	p := newProgressbar(t.Context())
 	err := WithWorkers(0)(p)
-	assert.ErrorIs(t, err, errs.ErrInvalidState)
+	assert.ErrorIs(t, err, errs.ErrInvalidOption)
 }
 
 func TestWithWorkersSetsConfiguredValue(t *testing.T) {

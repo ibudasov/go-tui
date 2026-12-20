@@ -4,7 +4,7 @@ weight: 120
 ---
 
 `go-tui` uses `opt` functions. Every option supports a fixed set of widgets,
-and widgets reject options they do not support with [`ErrWrongWidget`](#common-errors), so a
+and widgets reject options they do not support with [`ErrBug`](#common-errors), so a
 misplaced option fails instead of silently doing nothing.
 
 | Option | Supported by |
@@ -112,11 +112,9 @@ All predefined helper functions are documented on
 
 - `ErrUseOther`: the user confirmed the alternative supplied by `WithOther`.
 - `ErrNoTTY`: a prompt without an explicit `WithDefault` ran where the output is not a terminal.
-- `ErrNoItems`: selection widget called with empty items.
-- `ErrInvalidOption`: nil multichoice lazy sequence, nil input validator, invalid regex pattern, or blank regex feedback message.
+- `ErrSkip`: a selection widget has no items, including after a lazy source completes, or a progress item should be skipped. The deprecated `ErrNoItems` and `ErrEmptyLazyResult` also match `ErrSkip`.
+- `ErrInvalidOption`: invalid configuration, such as a nil validator, invalid regex, nonpositive worker count, or nonpositive table width.
 - `ErrNoSpace`: insufficient terminal space, including fewer than two rows when input rejection feedback is needed.
-- `ErrEmptyLazyResult`: a completed lazy selection source contains no items.
-- `ErrInvalidState`: invalid option value or configuration.
 - `ErrUnsupportedPlatform`: platform-specific feature unavailable.
-- `ErrWrongWidget`: option is not supported by the widget it was passed to.
+- `ErrBug`: an unexpected failure or incorrect use of the widget API, including applying an option to an unsupported widget. The deprecated `ErrWrongWidget` also matches `ErrBug`.
 - `ErrSpinnerStopped`: a child was added to a spinner that has already closed or failed.

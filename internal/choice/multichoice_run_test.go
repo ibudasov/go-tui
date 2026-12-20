@@ -623,7 +623,7 @@ func TestMultichoiceLazyDefaults(t *testing.T) {
 	assert.ErrorIs(t, err, late)
 
 	_, err = MultichoiceLazy(ctx, "Pick", seq[string](&started, nil), option.WithDefault("a"))
-	assert.ErrorIs(t, err, errs.ErrEmptyLazyResult)
+	assert.ErrorIs(t, err, errs.ErrSkip)
 }
 
 func TestMultichoiceLazyAutomaticAnswerCancelsWhileProducerBlocked(t *testing.T) {
