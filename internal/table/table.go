@@ -49,6 +49,16 @@ type table struct {
 	sortCompare      func(any, any) int
 	sortRows         []any
 
+	isMap          bool
+	mapType        reflect.Type
+	mapRows        []any
+	metadataReady  bool
+	hasSort        bool
+	rowTmpl        string
+	deferredOpts   []func(*table) error
+	pendingInclude map[string]bool
+	pendingSkip    map[string]bool
+
 	// theme is captured at construction, and bound to w before options run.
 	theme        *render.Compiled
 	look         render.Binding
@@ -83,19 +93,27 @@ func newTable[T any](w io.Writer, rowTmpl string, o ...option.Opt) (*table, erro
 }
 
 func newTableFor(rt reflect.Type, w io.Writer, rowTmpl string, o ...option.Opt) (*table, error) {
-	metadata, err := structFieldsForType(rt)
+	resolved, isMap, err := inspectElementType(rt)
 	if err != nil {
 		return nil, fmt.Errorf("metadata: %w", err)
 	}
 	t := &table{
-		w:               w,
-		metadata:        metadata,
-		maxWidth:        80,
-		batchSize:       10,
-		cellPad:         1,
-		colMinWidth:     1,
-		autoTemplate:    rowTmpl == "",
-		templateFuncSeq: 0,
+		w:            w,
+		maxWidth:     80,
+		batchSize:    10,
+		cellPad:      1,
+		colMinWidth:  1,
+		autoTemplate: rowTmpl == "",
+		isMap:        isMap,
+		mapType:      resolved,
+		rowTmpl:      rowTmpl,
+	}
+	if !isMap {
+		t.metadata, err = reflectStructFields(resolved, map[reflect.Type]struct{}{})
+		if err != nil {
+			return nil, fmt.Errorf("metadata: %w", err)
+		}
+		t.metadataReady = true
 	}
 	err = t.bind()
 	if err != nil {
@@ -105,6 +123,87 @@ func newTableFor(rt reflect.Type, w io.Writer, rowTmpl string, o ...option.Opt) 
 	if err != nil {
 		return nil, err
 	}
+	if isMap && (t.autoTemplate || t.hasSort) {
+		if !t.autoTemplate {
+			_, err = t.newTemplate("row template").Parse(rowTmpl)
+			if err != nil {
+				return nil, fmt.Errorf("template: %w", err)
+			}
+		}
+		return t, nil
+	}
+	err = t.prepareTemplate(rowTmpl)
+	if err != nil {
+		return nil, err
+	}
+
+	return t, nil
+}
+
+func newTableForRows(rt reflect.Type, rows []any, w io.Writer, rowTmpl string, o ...option.Opt) (*table, error) {
+	resolved, isMap, err := inspectElementType(rt)
+	if err != nil {
+		return nil, fmt.Errorf("metadata: %w", err)
+	}
+	if !isMap {
+		return newTableFor(rt, w, rowTmpl, o...)
+	}
+	t := &table{
+		w:             w,
+		metadata:      discoverMapFields(resolved, rows),
+		metadataReady: true,
+		maxWidth:      80,
+		batchSize:     10,
+		cellPad:       1,
+		colMinWidth:   1,
+		autoTemplate:  rowTmpl == "",
+		isMap:         true,
+		mapType:       resolved,
+		mapRows:       rows,
+		rowTmpl:       rowTmpl,
+	}
+	err = t.bind()
+	if err != nil {
+		return nil, err
+	}
+	err = option.Opts(o).Apply(t)
+	t.mapRows = nil
+	if err != nil {
+		return nil, err
+	}
+	err = t.prepareTemplate(rowTmpl)
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (t *table) finalizeMapSchema(rows []any) error {
+	t.metadata = discoverMapFields(t.mapType, rows)
+	t.metadataReady = true
+	t.mapRows = rows
+	defer func() { t.mapRows = nil }()
+	for _, fn := range t.deferredOpts {
+		err := fn(t)
+		if err != nil {
+			return err
+		}
+	}
+	return t.prepareTemplate(t.rowTmpl)
+}
+
+func (t *table) newTemplate(name string) *template.Template {
+	tmpl := template.New(name)
+	if t.isMap && t.mapType != nil {
+		k := t.mapType.Elem().Kind()
+		if k != reflect.Interface && k != reflect.Pointer {
+			tmpl = tmpl.Option("missingkey=zero")
+		}
+	}
+	return tmpl.Funcs(t.templateFuncs())
+}
+
+func (t *table) prepareTemplate(rowTmpl string) error {
 	if t.autoTemplate {
 		rowTmpl = t.autoRowTemplate()
 		if slog.Default().Enabled(context.Background(), slog.LevelDebug) {
@@ -112,25 +211,26 @@ func newTableFor(rt reflect.Type, w io.Writer, rowTmpl string, o ...option.Opt) 
 		}
 	}
 	for name, columnTmpl := range t.columnTemplates {
-		_, err = template.New(fmt.Sprintf("column %q template", name)).Funcs(t.templateFuncs()).Parse(columnTmpl)
+		_, err := t.newTemplate(fmt.Sprintf("column %q template", name)).Parse(columnTmpl)
 		if err != nil {
-			return nil, fmt.Errorf("template: %w", err)
+			return fmt.Errorf("template: %w", err)
 		}
 	}
-	t.tmpl, err = template.New("row template").Funcs(t.templateFuncs()).Parse(rowTmpl)
+	var err error
+	t.tmpl, err = t.newTemplate("row template").Parse(rowTmpl)
 	if err != nil {
-		return nil, fmt.Errorf("template: %w", err)
+		return fmt.Errorf("template: %w", err)
 	}
 	err = t.headers()
 	if err != nil {
-		return nil, fmt.Errorf("headers: %w", err)
+		return fmt.Errorf("headers: %w", err)
 	}
 	err = t.markCellSeparators()
 	if err != nil {
-		return nil, fmt.Errorf("template: %w", err)
+		return fmt.Errorf("template: %w", err)
 	}
-
-	return t, nil
+	t.normalizeMapTemplates()
+	return nil
 }
 
 func (t *table) add(v any) error {
@@ -187,6 +287,9 @@ func (t *table) headerRow() bool {
 }
 
 func (t *table) Append(v any) error {
+	if t.autoTemplate && len(t.columns) == 0 {
+		return nil
+	}
 	cells, err := t.renderCells(v)
 	if err != nil {
 		return fmt.Errorf("render: %w", err)
@@ -327,6 +430,9 @@ func (t *table) flushEvents(final bool) {
 }
 
 func (t *table) flushRows() error {
+	if len(t.rows) == 0 {
+		return nil
+	}
 	buf := &bytes.Buffer{}
 	for i, row := range t.rows {
 		for j, cell := range row {

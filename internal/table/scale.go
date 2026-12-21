@@ -4,6 +4,7 @@
 package table
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -137,9 +138,31 @@ func (t *table) setColumnScale(name string, reversed bool) error {
 	if !t.autoTemplate {
 		return nil
 	}
+	if strings.TrimSpace(name) == "" {
+		return errors.New("column name cannot be empty")
+	}
+	if !t.metadataReady {
+		t.deferredOpts = append(t.deferredOpts, func(tbl *table) error {
+			return tbl.applyColumnScale(name, reversed)
+		})
+		return nil
+	}
+	return t.applyColumnScale(name, reversed)
+}
+
+func (t *table) applyColumnScale(name string, reversed bool) error {
 	meta, err := t.columnMetadata(name)
 	if err != nil {
 		return err
+	}
+	if meta.isMapColumn && meta.typ == anyType && meta.numericOnly {
+		t.ensureAutoTemplateMaps()
+		t.columnScales[name] = &columnScale{
+			toScalar:    t.scaleDynamicNumericScalar,
+			palette:     t.scalePalette(reversed),
+			roundFloats: meta.hasFloat,
+		}
+		return nil
 	}
 	toScalar, err := t.scaleScalar(meta.typ, meta.kind)
 	if err != nil {
@@ -152,6 +175,23 @@ func (t *table) setColumnScale(name string, reversed bool) error {
 		roundFloats: t.isFloatKind(meta.kind),
 	}
 	return nil
+}
+
+func (t *table) scaleDynamicNumericScalar(v any) (float64, bool) {
+	raw, ok := t.scalarValue(v)
+	if !ok {
+		return 0, false
+	}
+	switch {
+	case t.isIntKind(raw.Kind()):
+		return float64(raw.Int()), true
+	case t.isUintKind(raw.Kind()):
+		return float64(raw.Uint()), true
+	case t.isFloatKind(raw.Kind()):
+		return raw.Float(), true
+	default:
+		return 0, false
+	}
 }
 
 func (t *table) scaleScalar(typ reflect.Type, kind reflect.Kind) (greenRedScalarFn, error) {
