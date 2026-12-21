@@ -119,9 +119,11 @@ func WithValidation(fn func(context.Context, string) error) option.Opt {
 	return prompt.WithValidation(fn)
 }
 
-// WithRegex rejects confirmed input that does not fully match pattern, showing message.
-// A pattern that matches the empty string accepts it;
-// combine with [WithNonEmpty] to require a value.
+// WithRegex rejects confirmed [Input] or [Password] text that does not fully
+// match pattern, showing message. For [FilePicker], it filters files by their
+// full path and shows message if a directory has no matching files. Directories
+// remain available for navigation. A pattern that matches the empty string
+// accepts empty input; combine with [WithNonEmpty] to require a value.
 func WithRegex(pattern, message string) option.Opt { return prompt.WithRegex(pattern, message) }
 
 func Input(ctx context.Context, label string, opts ...option.Opt) (string, error) {

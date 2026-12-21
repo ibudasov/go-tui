@@ -15,6 +15,7 @@ import (
 
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
+	"github.com/nfx/go-tui/internal/prompt"
 	"github.com/nfx/go-tui/internal/term"
 	"github.com/nfx/go-tui/theme"
 
@@ -49,6 +50,38 @@ func TestFilePickerListFilters(t *testing.T) {
 		"keep.txt": true,
 		"nested":   true,
 	}, names)
+}
+
+func TestFilePickerWithRegexKeepsDirectoriesNavigable(t *testing.T) {
+	terst.Quiet(t)
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	assert.NoError(t, os.Mkdir(sub, 0o755))
+	assert.NoError(t, os.WriteFile(filepath.Join(root, "notes.txt"), nil, 0o600))
+	assert.NoError(t, os.WriteFile(filepath.Join(sub, "match.yaml"), nil, 0o600))
+
+	got, err := FilePicker(t.Context(), "File",
+		WithStartDir(root),
+		WithOneReturn(),
+		prompt.WithRegex(`.*match\.yaml`, "Choose a matching file"),
+	)
+	assert.NoError(t, err)
+	assert.Equal(t, filepath.Join(sub, "match.yaml"), got)
+}
+
+func TestFilePickerWithRegexNoMatchesReturnsErrSkip(t *testing.T) {
+	terst.Quiet(t)
+	root := t.TempDir()
+	assert.NoError(t, os.WriteFile(filepath.Join(root, "notes.txt"), nil, 0o600))
+
+	_, err := FilePicker(t.Context(), "File",
+		WithStartDir(root),
+		WithIgnoreUp(),
+		WithOneReturn(),
+		prompt.WithRegex(`.*\.yaml`, "Choose a YAML file"),
+	)
+	assert.ErrorIs(t, err, errs.ErrSkip)
+	assert.Contains(t, err.Error(), "Choose a YAML file")
 }
 
 func TestFilePickerListsUpEntry(t *testing.T) {

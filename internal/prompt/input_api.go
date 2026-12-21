@@ -39,7 +39,9 @@ func WithValidation(fn func(context.Context, string) error) option.Opt {
 
 // WithRegex rejects input that does not fully match pattern.
 func WithRegex(pattern, message string) option.Opt {
-	return option.OpT(func(i *input) error {
+	return option.OpT(func(i interface {
+		SetRegex(r *regexp.Regexp, in string)
+	}) error {
 		if strings.TrimSpace(message) == "" {
 			return fmt.Errorf("%w: regex message is empty", errs.ErrInvalidOption)
 		}
@@ -49,12 +51,17 @@ func WithRegex(pattern, message string) option.Opt {
 		if err != nil {
 			return fmt.Errorf("%w: regex: %w", errs.ErrInvalidOption, err)
 		}
-		i.rules = append(i.rules, func(_ context.Context, s string) error {
-			if !re.MatchString(s) {
-				return ruleError(message)
-			}
-			return nil
-		})
+		i.SetRegex(re, message)
+		return nil
+	})
+}
+
+// SetRegex adds a rule that requires the confirmed text to match re.
+func (i *input) SetRegex(re *regexp.Regexp, message string) {
+	i.rules = append(i.rules, func(_ context.Context, s string) error {
+		if !re.MatchString(s) {
+			return ruleError(message)
+		}
 		return nil
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/nfx/go-tui/internal/errs"
@@ -19,11 +20,13 @@ import (
 )
 
 type filePicker struct {
-	extensions map[string]bool
-	start      string
-	showHidden bool
-	ignoreDirs bool
-	ignoreUp   bool
+	extensions   map[string]bool
+	start        string
+	showHidden   bool
+	ignoreDirs   bool
+	ignoreUp     bool
+	pathRegex    *regexp.Regexp
+	regexMessage string
 
 	// theme is captured once per invocation for the dropdowns of every
 	// directory; look is the binding of the latest one that bound.
@@ -42,12 +45,23 @@ func (f *filePicker) list(dir string) ([]os.DirEntry, error) {
 		out = append(out, upEntry)
 	}
 	for _, e := range entries {
-		if f.skip(e) {
+		if f.skip(e) || (!e.IsDir() && !f.matchesPath(dir, e.Name())) {
 			continue
 		}
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+func (f *filePicker) matchesPath(dir, name string) bool {
+	return f.pathRegex == nil || f.pathRegex.MatchString(filepath.Join(dir, name))
+}
+
+// SetRegex restricts selectable files to paths matching re. Directories
+// remain visible so the user can navigate to matching files.
+func (f *filePicker) SetRegex(re *regexp.Regexp, message string) {
+	f.pathRegex = re
+	f.regexMessage = message
 }
 
 func (f *filePicker) skip(e os.DirEntry) bool {
@@ -206,7 +220,10 @@ func (f *filePicker) choose(
 	items []any,
 ) (int, error) {
 	if len(entries) == 0 && (!term.OutputIsTerminal(d.out) || d.other == "") {
-		return -1, errs.ErrNoItems
+		if f.pathRegex != nil {
+			return -1, fmt.Errorf("%w: %s", errs.ErrSkip, f.regexMessage)
+		}
+		return -1, errs.ErrSkip
 	}
 	if !term.OutputIsTerminal(d.out) {
 		return f.answerFromDefault(ctx, d, title, entries, items)

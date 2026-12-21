@@ -6,6 +6,17 @@ weight: 60
 Opens an interactive file picker and returns selected path and is implemented on top of [Dropdown](dropdowns.md#dropdown).
 Ctrl+C and Ctrl+D interrupt the picker and return an error matching `io.EOF`, so you can check it with `errors.Is(err, io.EOF)`.
 
+Use [`WithRegex`](input.md#withregex) to restrict selectable files by their
+full path. Directories remain visible so you can navigate to a matching file.
+If filtering leaves a directory empty, the picker returns `ErrSkip` with
+the supplied regex message.
+
+```go
+path, err := tui.FilePicker(ctx, "Pick config",
+	tui.WithRegex(`.*\.ya?ml`, "Choose a YAML file"),
+)
+```
+
 {{< recorded name="choice/file-picker" title="Browsing directories in the file picker" >}}
 
 ## WithOther
