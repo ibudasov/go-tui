@@ -5,7 +5,9 @@ package choice
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 
 	"github.com/nfx/go-tui/internal/option"
@@ -35,6 +37,9 @@ func defaultConfirmRunner(ctx context.Context, action string, o ...option.Opt) b
 	}
 	i, err := d.pick(ctx, action, []any{"Yes", "No"}) // Yes is first
 	if err != nil {
+		if errors.Is(err, io.EOF) {
+			panic(err)
+		}
 		return false
 	}
 	return i == 0

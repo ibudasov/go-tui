@@ -60,9 +60,8 @@ Enter, including when it is the only filter match. The name must not be blank.
 ## Confirm
 
 Renders a yes/no dropdown and returns `true` for "yes". Ctrl+C and Ctrl+D
-produce `io.EOF` internally; `Confirm` and `Confirmf` return `false` because
-they do not expose errors. Use a dropdown if the caller needs to distinguish an
-interrupt from a "no" answer.
+produce `io.EOF` internally, which makes `Confirm` and `Confirmf` panic. Use a
+dropdown if the caller needs to handle an interrupt as an error.
 
 {{< recorded name="choice/confirm" title="Confirm and Confirmf prompts" >}}
 
