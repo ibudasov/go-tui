@@ -7,53 +7,179 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
 
 var (
+	anyType          = reflect.TypeFor[any]()
+	stringType       = reflect.TypeFor[string]()
 	timeType         = reflect.TypeFor[time.Time]()
 	timeDurationType = reflect.TypeFor[time.Duration]()
 	fmtStringerType  = reflect.TypeFor[fmt.Stringer]()
 )
 
 func (t *table) fieldValueByPath(v any, path string) (any, bool) {
-	raw, ok := t.scalarValue(v)
-	if !ok {
+	return t.resolvePath(v, path, false)
+}
+
+func (t *table) resolvePath(v any, path string, allowMethods bool) (any, bool) {
+	if v == nil {
 		return nil, false
 	}
-	for _, name := range strings.Split(path, ".") {
-		if raw.Kind() != reflect.Struct {
+	raw := reflect.ValueOf(v)
+	rest := path
+	for rest != "" {
+		var ok bool
+		raw, ok = t.unwrapReflectValue(raw)
+		if !ok {
 			return nil, false
 		}
-		field := raw.FieldByName(name)
-		if !field.IsValid() {
-			return nil, false
-		}
-		for field.Kind() == reflect.Pointer {
-			if field.IsNil() {
+		switch raw.Kind() {
+		case reflect.Map:
+			if val := t.mapLookup(raw, rest); val.IsValid() {
+				return t.unwrapInterfaceResult(val)
+			}
+			head, tail, hasDot := strings.Cut(rest, ".")
+			if !hasDot {
 				return nil, false
 			}
-			field = field.Elem()
+			next := t.mapLookup(raw, head)
+			if !next.IsValid() {
+				return nil, false
+			}
+			raw = next
+			rest = tail
+		default:
+			head, tail, _ := strings.Cut(rest, ".")
+			next, ok := t.stepField(raw, head, allowMethods)
+			if !ok {
+				return nil, false
+			}
+			raw = next
+			rest = tail
 		}
-		raw = field
 	}
-	if !raw.IsValid() || !raw.CanInterface() {
+	return t.unwrapInterfaceResult(raw)
+}
+
+func (*table) stepField(raw reflect.Value, name string, allowMethods bool) (reflect.Value, bool) {
+	if raw.Kind() == reflect.Struct {
+		if field := raw.FieldByName(name); field.IsValid() {
+			return field, true
+		}
+	}
+	if !allowMethods {
+		return reflect.Value{}, false
+	}
+	method := raw.MethodByName(name)
+	if !method.IsValid() && raw.Kind() != reflect.Pointer {
+		ptr := reflect.New(raw.Type())
+		ptr.Elem().Set(raw)
+		method = ptr.MethodByName(name)
+	}
+	if method.IsValid() && method.Type().NumIn() == 0 && method.Type().NumOut() == 1 {
+		return method.Call(nil)[0], true
+	}
+	return reflect.Value{}, false
+}
+
+func (*table) unwrapReflectValue(v reflect.Value) (reflect.Value, bool) {
+	for v.IsValid() && (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) {
+		if v.IsNil() {
+			return reflect.Value{}, false
+		}
+		v = v.Elem()
+	}
+	return v, v.IsValid()
+}
+
+func (t *table) unwrapInterfaceResult(v reflect.Value) (any, bool) {
+	unwrapped, ok := t.unwrapReflectValue(v)
+	if !ok || !unwrapped.CanInterface() {
 		return nil, false
 	}
-	return raw.Interface(), true
+	return unwrapped.Interface(), true
+}
+
+func (*table) unwrapMapValue(row any) (reflect.Value, bool) {
+	if row == nil {
+		return reflect.Value{}, false
+	}
+	rv := reflect.ValueOf(row)
+	for rv.Kind() == reflect.Interface || rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return reflect.Value{}, false
+		}
+		rv = rv.Elem()
+	}
+	if rv.Kind() != reflect.Map || rv.IsNil() {
+		return reflect.Value{}, false
+	}
+	return rv, true
+}
+
+func (*table) mapLookup(rv reflect.Value, key string) reflect.Value {
+	if !rv.IsValid() || rv.Kind() != reflect.Map || rv.IsNil() {
+		return reflect.Value{}
+	}
+	keyType := rv.Type().Key()
+	if keyType.Kind() != reflect.String {
+		return reflect.Value{}
+	}
+	kv := reflect.ValueOf(key)
+	if keyType != kv.Type() {
+		kv = kv.Convert(keyType)
+	}
+	return rv.MapIndex(kv)
+}
+
+func cloneMapRow(v any) any {
+	if v == nil {
+		return nil
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return v
+		}
+		elem := rv.Elem()
+		ptr := reflect.New(elem.Type())
+		if !elem.IsNil() {
+			ptr.Elem().Set(shallowCloneMap(elem))
+		}
+		return ptr.Interface()
+	}
+	if rv.IsNil() {
+		return v
+	}
+	return shallowCloneMap(rv).Interface()
+}
+
+func shallowCloneMap(rv reflect.Value) reflect.Value {
+	cloned := reflect.MakeMapWithSize(rv.Type(), rv.Len())
+	iter := rv.MapRange()
+	for iter.Next() {
+		cloned.SetMapIndex(iter.Key(), iter.Value())
+	}
+	return cloned
 }
 
 // theoretically we could make this public with additional options.
 type fieldMetadata struct {
-	header     string
-	name       string
-	autoHeader bool
-	alignRight bool
-	stringer   bool
-	kind       reflect.Kind
-	typ        reflect.Type
-	pointer    bool
+	header          string
+	name            string
+	autoHeader      bool
+	alignRight      bool
+	stringer        bool
+	kind            reflect.Kind
+	typ             reflect.Type
+	pointer         bool
+	isMapColumn     bool
+	numericOnly     bool
+	hasFloat        bool
+	sortableDynamic bool
 }
 
 func (f *fieldMetadata) Template() string {
@@ -81,6 +207,33 @@ func (s structFields) Template() string {
 	return strings.Join(parts, "\t")
 }
 
+func isMapOrPtrToMap(rt reflect.Type) bool {
+	if rt.Kind() == reflect.Pointer {
+		rt = rt.Elem()
+	}
+	return rt.Kind() == reflect.Map
+}
+
+// inspectElementType validates rt and reports whether it is a string-keyed map.
+func inspectElementType(rt reflect.Type) (reflect.Type, bool, error) {
+	if rt.Kind() == reflect.Pointer {
+		rt = rt.Elem()
+	}
+	if rt.Kind() == reflect.Interface {
+		return nil, false, fmt.Errorf("interface type %s is not supported, use a concrete struct or map type", rt)
+	}
+	if rt.Kind() == reflect.Map {
+		if rt.Key().Kind() != reflect.String {
+			return nil, false, fmt.Errorf("expected map with string keys, got %s", rt)
+		}
+		return rt, true, nil
+	}
+	if rt.Kind() != reflect.Struct {
+		return nil, false, fmt.Errorf("expected struct or map with string keys, got %s", rt.Kind())
+	}
+	return rt, false, nil
+}
+
 // structFieldsForType reflects columns from static type information only, so
 // interface element types are rejected: there is no value to infer a schema from.
 func structFieldsForType(rt reflect.Type) (structFields, error) {
@@ -93,8 +246,143 @@ func structFieldsForType(rt reflect.Type) (structFields, error) {
 	if rt.Kind() != reflect.Struct {
 		return nil, fmt.Errorf("expected struct or pointer to struct, got %s", rt.Kind())
 	}
-
 	return reflectStructFields(rt, map[reflect.Type]struct{}{})
+}
+
+type mapColumnAcc struct {
+	hasValue        bool
+	uniformType     reflect.Type
+	heterogeneous   bool
+	allPointers     bool
+	allNumeric      bool
+	hasFloat        bool
+	sortableDynamic bool
+}
+
+func (*table) newMapColumnAcc() *mapColumnAcc {
+	return &mapColumnAcc{
+		allPointers:     true,
+		allNumeric:      true,
+		sortableDynamic: true,
+	}
+}
+
+func (a *mapColumnAcc) observe(val reflect.Value) {
+	for val.Kind() == reflect.Interface {
+		if val.IsNil() {
+			return
+		}
+		val = val.Elem()
+	}
+	isPtr := val.Kind() == reflect.Pointer
+	vt := val.Type()
+	if isPtr {
+		vt = vt.Elem()
+	}
+	if !a.hasValue {
+		a.hasValue = true
+		a.uniformType = vt
+	} else if a.uniformType != vt {
+		a.heterogeneous = true
+	}
+	if !isPtr {
+		a.allPointers = false
+	}
+	if !a.isNumericKind(vt.Kind()) {
+		a.allNumeric = false
+	}
+	if vt.Kind() == reflect.Float32 || vt.Kind() == reflect.Float64 {
+		a.hasFloat = true
+	}
+	if !isSortableType(vt, vt.Kind()) {
+		a.sortableDynamic = false
+	}
+}
+
+func (*mapColumnAcc) isNumericKind(kind reflect.Kind) bool {
+	switch kind {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *mapColumnAcc) metadata(name string, elemType reflect.Type) *fieldMetadata {
+	meta := &fieldMetadata{
+		name:            name,
+		header:          strings.ToUpper(name),
+		autoHeader:      true,
+		isMapColumn:     true,
+		hasFloat:        a.hasFloat,
+		sortableDynamic: a.sortableDynamic,
+	}
+	if a.hasValue && !a.heterogeneous {
+		meta.typ = a.uniformType
+		meta.kind = a.uniformType.Kind()
+		meta.stringer = typeImplementsStringer(a.uniformType)
+		meta.pointer = a.allPointers
+		meta.alignRight = a.allNumeric
+		meta.numericOnly = a.allNumeric
+		return meta
+	}
+	meta.typ = elemType
+	if !a.hasValue && elemType.Kind() == reflect.Pointer {
+		meta.typ = elemType.Elem()
+		meta.pointer = true
+	}
+	meta.kind = meta.typ.Kind()
+	meta.stringer = typeImplementsStringer(meta.typ)
+	meta.alignRight = a.hasValue && a.allNumeric
+	meta.numericOnly = a.hasValue && a.allNumeric
+	return meta
+}
+
+func (t *table) discoverMapFields(rows []any) structFields {
+	elemType := t.mapType.Elem()
+	acc := map[string]*mapColumnAcc{}
+	for _, row := range rows {
+		rv, ok := t.unwrapMapValue(row)
+		if !ok {
+			continue
+		}
+		for _, k := range rv.MapKeys() {
+			key := k.String()
+			a, exists := acc[key]
+			if !exists {
+				a = t.newMapColumnAcc()
+				acc[key] = a
+			}
+			a.observe(rv.MapIndex(k))
+		}
+	}
+	keys := make([]string, 0, len(acc))
+	for k := range acc {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make(structFields, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, acc[k].metadata(k, elemType))
+	}
+	return out
+}
+
+func isSortableType(typ reflect.Type, kind reflect.Kind) bool {
+	if typ == timeType {
+		return true
+	}
+	switch kind {
+	case reflect.Bool, reflect.String,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Uintptr, reflect.Float32, reflect.Float64:
+		return true
+	default:
+		return false
+	}
 }
 
 //nolint:cyclop // TODO: fix

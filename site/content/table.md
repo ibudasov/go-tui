@@ -48,6 +48,18 @@ rejected as ambiguous.
 
 {{< recorded name="table/table-auto" title="Automatic tables with column options" >}}
 
+String-keyed maps (`[]map[string]any`, typed `map[string]V`, or `*map[string]V`)
+work across `TableAuto`, `Table`, `TableIter`, and `Facts` (Go uses
+`map[string]any` for heterogeneous values because `comparable` is a type
+constraint, not a value type). Keys are discovered across rows in sorted order
+and each column infers its type and alignment from observed values; automatic
+cells render missing or `nil` values empty, whereas explicit templates on
+concrete-valued maps use the value type's zero value. Automatic `TableIter`
+tables also buffer map rows to discover columns, so use a finite iterator
+(explicit templates without `WithSortBy` remain streaming).
+
+{{< recorded name="table/table-maps" title="Automatic table rendered from map rows" >}}
+
 ## Facts
 
 `Facts` prints a single struct as a vertical list of fields and values.

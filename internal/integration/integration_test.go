@@ -92,6 +92,52 @@ func TestTableAutoScaleColorsFollowMultilineRows(t *testing.T) {
 	assert.Equal(t, scoreColors(t, single), scoreColors(t, multiline))
 }
 
+func TestTableWithMaps(t *testing.T) {
+	rows := []map[string]any{
+		{"name": "alpha", "rate": 0.25, "score": 10, "extra": "drop"},
+		{"name": "beta", "rate": -0.10, "score": 20},
+		{"name": "gamma"},
+	}
+	var buf bytes.Buffer
+	err := tui.TableAuto(&buf, rows,
+		tui.WithIncludeColumns("name", "rate", "score"),
+		tui.WithSkipColumns("extra"),
+		tui.WithSortBy("score desc"),
+		tui.WithFloat64AsPercent(),
+		tui.WithFloat64AsPercentPositiveColored(),
+		tui.WithColumnTypeFormat(strings.ToUpper),
+		tui.WithColumnFormat("score", func(v int) string { return fmt.Sprintf("#%d", v) }),
+		tui.WithColumnTemplate("name", "N:{{.name}}"),
+		tui.WithColumnRedGreenScale("score"),
+		tui.WithMultilineCells(),
+		tui.WithMaxWidth(80),
+	)
+	assert.NoError(t, err)
+	out := buf.String()
+	assert.NotContains(t, out, "<no value>")
+	assert.NotContains(t, out, "EXTRA")
+	assert.True(t, strings.Index(out, "N:beta") < strings.Index(out, "N:alpha"))
+
+	buf.Reset()
+	assert.NoError(t, tui.Table(&buf, `{{index . "name"}}`+"\t"+`{{.score}}`, rows))
+	assert.Contains(t, buf.String(), "alpha")
+
+	buf.Reset()
+	assert.NoError(t, tui.TableIter(&buf, "", func(yield func(map[string]any, error) bool) {
+		for _, r := range rows {
+			if !yield(r, nil) {
+				return
+			}
+		}
+	}))
+	assert.Contains(t, buf.String(), "SCORE")
+
+	buf.Reset()
+	assert.NoError(t, tui.Facts[any](&buf, map[string]any{"host": "db-1", "tag": nil}))
+	assert.Contains(t, buf.String(), "HOST")
+	assert.NotContains(t, buf.String(), "<nil>")
+}
+
 type promptResult struct {
 	value string
 	err   error

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -57,6 +58,9 @@ func (t *table) headers() error {
 
 // autoHeaders emits headers directly from reflected metadata in auto-template mode.
 func (t *table) autoHeaders() error {
+	if len(t.metadata) == 0 {
+		return nil
+	}
 	t.columns = make([]tableColumn, len(t.metadata))
 	headers := make([]ansi.Text, len(t.metadata))
 	for i, meta := range t.metadata {
@@ -116,6 +120,9 @@ func (t *table) columnRenderTemplate(meta *fieldMetadata) string {
 	if ok {
 		return tmpl
 	}
+	if t.isMap {
+		return fmt.Sprintf("{{__tableMapCell . %s}}", strconv.Quote(meta.name))
+	}
 	fnName, ok := t.columnNameFormats[meta.name]
 	if ok {
 		return t.formatterTemplate(fnName, meta)
@@ -141,14 +148,161 @@ func (t *table) formatterTemplate(fnName string, meta *fieldMetadata) string {
 // functions, bound to the writer of the table.
 func (t *table) templateFuncs() template.FuncMap {
 	shared := t.look.Funcs
-	funcs := make(template.FuncMap, len(shared)+len(t.customTemplateFuncs)+2)
+	funcs := make(template.FuncMap, len(shared)+len(t.customTemplateFuncs)+6)
 	maps.Copy(funcs, shared)
 	funcs["tableString"] = tableString
 	funcs["__cellSep"] = t.cellSeparator
+	funcs["__tableMapCell"] = t.mapCell
+	funcs["__tableMapPath"] = t.mapPath
+	funcs["__tableMapIndex"] = t.mapIndex
+	funcs["__tableEmptyIfNil"] = t.emptyIfNil
 	for name, fn := range t.customTemplateFuncs {
 		funcs[name] = fn
 	}
 	return funcs
+}
+
+func (*table) emptyIfNil(v any) any {
+	if v == nil {
+		return ""
+	}
+	return v
+}
+
+func (t *table) hasCustomKeyType() bool {
+	return t.isMap && t.mapType != nil && t.mapType.Key() != stringType
+}
+
+func (t *table) mapPath(row any, path string) any {
+	if val, ok := t.resolvePath(row, path, true); ok {
+		return val
+	}
+	if !strings.Contains(path, ".") {
+		if rv, ok := t.unwrapMapValue(row); ok {
+			ek := rv.Type().Elem().Kind()
+			if ek != reflect.Interface && ek != reflect.Pointer {
+				return reflect.Zero(rv.Type().Elem()).Interface()
+			}
+		}
+	}
+	return nil
+}
+
+func (t *table) mapIndex(target any, keys ...string) any {
+	if target == nil {
+		return nil
+	}
+	curr := reflect.ValueOf(target)
+	for i, key := range keys {
+		var ok bool
+		curr, ok = t.unwrapReflectValue(curr)
+		if !ok || curr.Kind() != reflect.Map {
+			return nil
+		}
+		val := t.mapLookup(curr, key)
+		if !val.IsValid() {
+			if i == len(keys)-1 {
+				ek := curr.Type().Elem().Kind()
+				if ek != reflect.Interface && ek != reflect.Pointer {
+					return reflect.Zero(curr.Type().Elem()).Interface()
+				}
+			}
+			return nil
+		}
+		curr = val
+	}
+	res, ok := t.unwrapInterfaceResult(curr)
+	if !ok {
+		return nil
+	}
+	return res
+}
+
+func (t *table) lookupMapEntry(row any, key string) (reflect.Value, bool) {
+	rv, ok := t.unwrapMapValue(row)
+	if !ok {
+		return reflect.Value{}, false
+	}
+	val := t.mapLookup(rv, key)
+	if !val.IsValid() {
+		return reflect.Value{}, false
+	}
+	for val.Kind() == reflect.Interface {
+		if val.IsNil() {
+			return reflect.Value{}, false
+		}
+		val = val.Elem()
+	}
+	return val, true
+}
+
+func (t *table) mapCell(row any, key string) string {
+	val, ok := t.lookupMapEntry(row, key)
+	if !ok || (val.Kind() == reflect.Pointer && val.IsNil()) {
+		return ""
+	}
+	if fnName, ok := t.columnNameFormats[key]; ok {
+		if out, ok := t.callMapFormatter(fnName, val); ok {
+			return out
+		}
+	}
+	valType := val.Type()
+	if fnName, ok := t.columnTypeFormats[valType]; ok {
+		if out, ok := t.callMapFormatter(fnName, val); ok {
+			return out
+		}
+	}
+	if val.Kind() == reflect.Pointer {
+		if fnName, ok := t.columnTypeFormats[valType.Elem()]; ok {
+			if out, ok := t.callMapFormatter(fnName, val); ok {
+				return out
+			}
+		}
+	}
+	if fnName, ok := t.columnTypeFormats[anyType]; ok {
+		if out, ok := t.callMapFormatter(fnName, val); ok {
+			return out
+		}
+	}
+	if typeImplementsStringer(valType) {
+		return tableString(val.Interface())
+	}
+	for val.Kind() == reflect.Pointer {
+		if val.IsNil() {
+			return ""
+		}
+		val = val.Elem()
+	}
+	if typeImplementsStringer(val.Type()) {
+		return tableString(val.Interface())
+	}
+	switch val.Kind() {
+	case reflect.Bool:
+		if val.Bool() {
+			return "yes"
+		}
+		return "no"
+	case reflect.Float32, reflect.Float64:
+		return fmt.Sprintf("%.2f", val.Float())
+	default:
+		return fmt.Sprint(val.Interface())
+	}
+}
+
+func (t *table) callMapFormatter(fnName string, val reflect.Value) (string, bool) {
+	fn, ok := t.customTemplateFuncs[fnName]
+	if !ok {
+		return "", false
+	}
+	fnVal := reflect.ValueOf(fn)
+	paramType := fnVal.Type().In(0)
+	if val.Type().AssignableTo(paramType) {
+		return fnVal.Call([]reflect.Value{val})[0].String(), true
+	}
+	if val.Kind() == reflect.Pointer && val.Type().Elem().AssignableTo(paramType) {
+		return fnVal.Call([]reflect.Value{val.Elem()})[0].String(), true
+	}
+	return "", false
 }
 
 // registerTemplateFunc stores a formatter under a unique name.

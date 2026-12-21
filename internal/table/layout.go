@@ -150,6 +150,7 @@ func (t *table) decorate(row []ansi.Text, colors []string) error {
 		}
 		line = t.cellText(line)
 		if len(line) == 0 {
+			row[i] = nil
 			continue
 		}
 		if i < len(colors) {
@@ -327,6 +328,9 @@ func (t *table) extractFromPipe(n *parse.PipeNode) ([]string, error) {
 }
 
 func (t *table) extractFromCommand(n *parse.CommandNode) ([]string, error) {
+	if out, ok := t.extractFromIndexCommand(n); ok {
+		return out, nil
+	}
 	var headers []string
 	for _, arg := range n.Args {
 		out, err := t.extractFromNode(arg)
@@ -341,6 +345,265 @@ func (t *table) extractFromCommand(n *parse.CommandNode) ([]string, error) {
 	// we only support single argument commands like: {{.Field | printf "%d"}}
 	// so we just return the argument headers
 	return headers, nil
+}
+
+func (t *table) extractFromIndexCommand(n *parse.CommandNode) ([]string, bool) {
+	if len(n.Args) < 3 || t.cmdIdent(n) != "index" {
+		return nil, false
+	}
+	var parts []string
+	switch target := n.Args[1].(type) {
+	case *parse.DotNode:
+	case *parse.FieldNode:
+		parts = append(parts, strings.Join(target.Ident, "."))
+	default:
+		return nil, false
+	}
+	for _, arg := range n.Args[2:] {
+		str, isStr := arg.(*parse.StringNode)
+		if !isStr {
+			return nil, false
+		}
+		parts = append(parts, str.Text)
+	}
+	return []string{strings.Join(parts, ".")}, true
+}
+
+func (t *table) normalizeMapTemplate(root *template.Template) {
+	if !t.isMap || root == nil {
+		return
+	}
+	seen := map[*parse.Tree]bool{}
+	for _, tmpl := range root.Templates() {
+		if tmpl.Tree == nil || seen[tmpl.Tree] {
+			continue
+		}
+		seen[tmpl.Tree] = true
+		t.normalizeMapList(tmpl.Root)
+	}
+}
+
+func (t *table) normalizeMapList(list *parse.ListNode) {
+	if list == nil {
+		return
+	}
+	for _, node := range list.Nodes {
+		switch x := node.(type) {
+		case *parse.ActionNode:
+			if x.Pipe != nil && len(x.Pipe.Decl) == 0 && len(x.Pipe.Cmds) > 0 {
+				t.normalizeMapActionPipe(x.Pipe)
+			}
+		case *parse.IfNode:
+			t.normalizeMapConditionPipe(x.Pipe)
+			t.normalizeMapList(x.List)
+			t.normalizeMapList(x.ElseList)
+		case *parse.WithNode:
+			t.normalizeMapConditionPipe(x.Pipe)
+			t.normalizeMapList(x.List)
+			t.normalizeMapList(x.ElseList)
+		case *parse.RangeNode:
+			t.normalizeMapConditionPipe(x.Pipe)
+			t.normalizeMapList(x.List)
+			t.normalizeMapList(x.ElseList)
+		}
+	}
+}
+
+func (t *table) normalizeMapConditionPipe(pipe *parse.PipeNode) {
+	if pipe == nil {
+		return
+	}
+	for _, cmd := range pipe.Cmds {
+		t.rewriteLookupCmd(cmd)
+		t.normalizeMapValueArgs(cmd)
+	}
+}
+
+func (t *table) normalizeMapValueArgs(cmd *parse.CommandNode) {
+	if t.cmdIdent(cmd) == "__tableMapPath" || t.cmdIdent(cmd) == "__tableMapIndex" {
+		return
+	}
+	for i := 1; i < len(cmd.Args); i++ {
+		switch arg := cmd.Args[i].(type) {
+		case *parse.FieldNode:
+			if t.needsFieldRewrite(arg) {
+				cmd.Args[i] = &parse.PipeNode{
+					NodeType: parse.NodePipe,
+					Pos:      arg.Pos,
+					Cmds: []*parse.CommandNode{
+						{NodeType: parse.NodeCommand, Pos: arg.Pos, Args: t.newMapPathArgs(arg)},
+					},
+				}
+			}
+		case *parse.PipeNode:
+			t.normalizeMapConditionPipe(arg)
+		}
+	}
+}
+
+func (t *table) normalizeMapActionPipe(pipe *parse.PipeNode) {
+	if len(pipe.Cmds) == 1 && t.isGeneratedMapHelperCmd(pipe.Cmds[0]) {
+		return
+	}
+	newCmds := make([]*parse.CommandNode, 0, len(pipe.Cmds)*2)
+	for i, cmd := range pipe.Cmds {
+		t.rewriteLookupCmd(cmd)
+		if t.isBooleanCommand(cmd) {
+			t.normalizeMapValueArgs(cmd)
+		} else {
+			t.normalizeMapFormatArgs(cmd)
+		}
+		newCmds = append(newCmds, cmd)
+		if i < len(pipe.Cmds)-1 && t.isWrapCandidateCmd(cmd) && !t.isBooleanCommand(pipe.Cmds[i+1]) {
+			newCmds = append(newCmds, t.newEmptyIfNilCmd(cmd.Position()))
+		}
+	}
+	last := newCmds[len(newCmds)-1]
+	if !t.isGeneratedMapHelperCmd(last) && !t.isBooleanCommand(last) {
+		newCmds = append(newCmds, t.newEmptyIfNilCmd(pipe.Position()))
+	}
+	pipe.Cmds = newCmds
+}
+
+func (t *table) rewriteLookupCmd(cmd *parse.CommandNode) {
+	if len(cmd.Args) == 1 {
+		if fn, ok := cmd.Args[0].(*parse.FieldNode); ok && t.needsFieldRewrite(fn) {
+			cmd.Args = t.newMapPathArgs(fn)
+		}
+		return
+	}
+	if len(cmd.Args) < 3 || t.cmdIdent(cmd) != "index" {
+		return
+	}
+	for _, arg := range cmd.Args[2:] {
+		if _, isStr := arg.(*parse.StringNode); !isStr {
+			return
+		}
+	}
+	switch target := cmd.Args[1].(type) {
+	case *parse.FieldNode:
+		if t.needsFieldRewrite(target) {
+			cmd.Args[1] = &parse.PipeNode{
+				NodeType: parse.NodePipe,
+				Pos:      target.Pos,
+				Cmds: []*parse.CommandNode{
+					{NodeType: parse.NodeCommand, Pos: target.Pos, Args: t.newMapPathArgs(target)},
+				},
+			}
+		}
+	case *parse.PipeNode:
+		t.normalizeMapConditionPipe(target)
+	}
+	ident := parse.NewIdentifier("__tableMapIndex")
+	ident.Pos = cmd.Args[0].Position()
+	cmd.Args[0] = ident
+}
+
+func (t *table) needsFieldRewrite(fn *parse.FieldNode) bool {
+	return len(fn.Ident) > 1 || t.hasCustomKeyType()
+}
+
+func (*table) newMapPathArgs(fn *parse.FieldNode) []parse.Node {
+	ident := parse.NewIdentifier("__tableMapPath")
+	ident.Pos = fn.Pos
+	path := strings.Join(fn.Ident, ".")
+	return []parse.Node{
+		ident,
+		&parse.DotNode{NodeType: parse.NodeDot, Pos: fn.Pos},
+		&parse.StringNode{NodeType: parse.NodeString, Pos: fn.Pos, Quoted: fmt.Sprintf("%q", path), Text: path},
+	}
+}
+
+func (t *table) normalizeMapFormatArgs(cmd *parse.CommandNode) {
+	switch t.cmdIdent(cmd) {
+	case "index", "__tableMapIndex", "__tableMapPath":
+		return
+	}
+	if t.isGeneratedMapHelperCmd(cmd) {
+		return
+	}
+	for i := 1; i < len(cmd.Args); i++ {
+		switch arg := cmd.Args[i].(type) {
+		case *parse.FieldNode:
+			inner := &parse.CommandNode{NodeType: parse.NodeCommand, Pos: arg.Pos, Args: []parse.Node{arg}}
+			if t.needsFieldRewrite(arg) {
+				inner.Args = t.newMapPathArgs(arg)
+			}
+			cmd.Args[i] = &parse.PipeNode{
+				NodeType: parse.NodePipe,
+				Pos:      arg.Pos,
+				Cmds:     []*parse.CommandNode{inner, t.newEmptyIfNilCmd(arg.Pos)},
+			}
+		case *parse.ChainNode:
+			cmd.Args[i] = &parse.PipeNode{
+				NodeType: parse.NodePipe,
+				Pos:      arg.Position(),
+				Cmds: []*parse.CommandNode{
+					{NodeType: parse.NodeCommand, Pos: arg.Position(), Args: []parse.Node{arg}},
+					t.newEmptyIfNilCmd(arg.Position()),
+				},
+			}
+		case *parse.PipeNode:
+			if len(arg.Decl) == 0 && len(arg.Cmds) > 0 {
+				t.normalizeMapActionPipe(arg)
+			}
+		}
+	}
+}
+
+func (t *table) isWrapCandidateCmd(cmd *parse.CommandNode) bool {
+	switch t.cmdIdent(cmd) {
+	case "index", "__tableMapIndex", "__tableMapPath":
+		return true
+	}
+	if len(cmd.Args) != 1 {
+		return false
+	}
+	switch cmd.Args[0].(type) {
+	case *parse.FieldNode, *parse.ChainNode, *parse.PipeNode:
+		return true
+	default:
+		return false
+	}
+}
+
+func (*table) cmdIdent(cmd *parse.CommandNode) string {
+	if len(cmd.Args) == 0 {
+		return ""
+	}
+	ident, ok := cmd.Args[0].(*parse.IdentifierNode)
+	if !ok {
+		return ""
+	}
+	return ident.Ident
+}
+
+func (t *table) isBooleanCommand(cmd *parse.CommandNode) bool {
+	switch t.cmdIdent(cmd) {
+	case "not", "eq", "ne", "lt", "le", "gt", "ge":
+		return true
+	default:
+		return false
+	}
+}
+
+func (t *table) isGeneratedMapHelperCmd(cmd *parse.CommandNode) bool {
+	switch t.cmdIdent(cmd) {
+	case "__cellSep", "__tableMapCell", "__tableEmptyIfNil":
+		return true
+	default:
+		return false
+	}
+}
+
+func (*table) newEmptyIfNilCmd(pos parse.Pos) *parse.CommandNode {
+	ident := parse.NewIdentifier("__tableEmptyIfNil")
+	ident.Pos = pos
+	return &parse.CommandNode{
+		NodeType: parse.NodeCommand,
+		Pos:      pos,
+		Args:     []parse.Node{ident},
+	}
 }
 
 func (t *table) extractFromList(n *parse.ListNode) ([]string, error) {

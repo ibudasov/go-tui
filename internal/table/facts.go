@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"text/template"
 
 	"github.com/nfx/go-tui/internal/ansi"
 	"github.com/nfx/go-tui/internal/term"
@@ -100,13 +99,13 @@ func (f *facts) writeRowGap() error {
 // renderFactCells renders fact values and measures their terminal widths.
 func (f *facts) renderFactCells(facts any) ([]factCell, error) {
 	cells := make([]factCell, len(f.metadata))
-	funcs := f.templateFuncs()
 	for i, meta := range f.metadata {
 		columnTmpl := f.columnRenderTemplate(meta)
-		tmpl, err := template.New("fact").Funcs(funcs).Parse(columnTmpl)
+		tmpl, err := f.newTemplate("fact").Parse(columnTmpl)
 		if err != nil {
 			return nil, fmt.Errorf("column %q template: %w", meta.name, err)
 		}
+		f.normalizeMapTemplate(tmpl)
 		var buf ansi.Text
 		err = tmpl.Execute(&buf, facts)
 		if err != nil {
