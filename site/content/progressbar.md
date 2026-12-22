@@ -24,8 +24,6 @@ for item, err := range tui.NewSliceProgressBar(ctx, "Items", items) {
 }
 ```
 
-
-
 ## NewParallelProgressBar
 
 Processes slice items concurrently and updates one shared progress bar.
@@ -91,6 +89,16 @@ err := tui.NewParallelProgressBar(ctx, "Jobs", jobs, runJob,
 )
 ```
 
+## WithProgressItemLabel
+
+Pass `WithProgressItemLabel()` to show the active item's label while it is being processed. Progress uses the 
+shared [Labels](themes.md#labels) resolver. An empty `Title()` explicitly suppresses that item's label. The label
+is removed when the iterator advances. Parallel bars show the lowest input index that is still active. Labels are
+shortened to fit the row. Implement `Title() string` on a work item to override the default item label
+while the callback runs. The bar picks the active item with the lowest input index:
+
+{{< recorded name="progress/active-item" title="Showing currently processed item" >}}
+
 ## Appearance
 
 By default, a bar has two rows: the label, the percentage and the bar, and a
@@ -120,12 +128,18 @@ three.
 
 The hint row is the `Progress.Hint` slot. Like a prompt's key
 hint, it receives a list of entries, each with `.Left` and `.Right`, such as
-`6.2` and `MiB/s`. It does not inherit from `Prompt.Hint`.
+`6.2` and `MiB/s`. An active item label is appended as a left-only entry with
+an empty `.Right`. It does not inherit from `Prompt.Hint`.
 
 ```go
 th := theme.New()
 th.Progress.Hint = `{{ range . }}[{{ .Left }} {{ .Right }}] {{ end }}`
 ```
+
+Every rendered row reserves the terminal's autowrap column. The item label is
+truncated with an ellipsis when its complete rendered row does not fit, and is
+omitted if no useful fragment fits. Resizing can restore the full label while
+the item remains active.
 
 Set it to `theme.Hidden` to keep only the bar row.
 

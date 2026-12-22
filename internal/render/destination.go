@@ -83,7 +83,7 @@ func (d destination) funcs() template.FuncMap {
 	funcs["fg"] = d.color(false)
 	funcs["bg"] = d.color(true)
 	funcs["symbol"] = d.symbols.Named
-	funcs["label"] = ChoiceLabels{}.rowLabel
+	funcs["label"] = Labels{}.rowLabel
 	return funcs
 }
 

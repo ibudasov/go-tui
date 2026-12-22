@@ -20,7 +20,7 @@ import (
 )
 
 type dropdown struct {
-	render.ChoiceLabels
+	render.Labels
 	Ctx          context.Context
 	Label        string
 	Items        []any

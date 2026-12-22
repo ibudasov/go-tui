@@ -23,6 +23,7 @@ import (
 )
 
 type multichoice struct {
+	render.Labels
 	Ctx   context.Context
 	Label string
 	Items []any
@@ -147,7 +148,7 @@ func (m *multichoice) addItem(item any) error {
 	m.trie.Add(search, i)
 	score := 0
 	if m.hint != "" {
-		score = choiceScore(render.ChoiceLabels{}.PlainText(search), m.hintRunes)
+		score = choiceScore(m.PlainText(search), m.hintRunes)
 	}
 	m.scores = append(m.scores, score)
 	matches := true

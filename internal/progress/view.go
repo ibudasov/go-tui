@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 	"strings"
@@ -43,6 +44,8 @@ type progressView struct {
 	Rate      string
 	Remaining string
 	Elapsed   string
+	// when [WithProgressItemLabel] is enabled.
+	ItemLabel string
 	// Values are the shown metrics with their units, in the order they are
 	// kept: amount, rate, remaining and elapsed time.
 	Values []string
@@ -63,6 +66,33 @@ type progressMetric struct {
 	pair  render.Hint
 }
 
+type progressMetrics []progressMetric
+
+// candidates yields the number of metrics to render, dropping the
+// last metric first and shortening item labels in ms before dropping them.
+func (ms progressMetrics) candidates(width int) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for n := len(ms); n >= 0; n-- {
+			if !yield(n) {
+				return
+			}
+			if n == 0 || ms[n-1].kind != itemLabelMetric {
+				continue
+			}
+			m := &ms[n-1]
+			label := m.pair.Left
+			for keep := min(label.Width()-1, width); keep >= 2; keep-- {
+				m.pair.Left = label.TruncateColumns(keep)
+				m.value = m.pair.Left.String()
+				m.shown = m.value
+				if !yield(n) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // progressMetricKind names the legacy field of a metric.
 type progressMetricKind int
 
@@ -72,12 +102,13 @@ const (
 	rateMetric
 	remainingMetric
 	elapsedMetric
+	itemLabelMetric
 )
 
 // metrics returns every available metric of the current state, in the
 // order they are kept: amount, rate, remaining and elapsed time.
-func (p *Progressbar) metrics(rate float64) []progressMetric {
-	var ms []progressMetric
+func (p *Progressbar) metrics(rate float64) progressMetrics {
+	var ms progressMetrics
 	switch {
 	case p.bytes:
 		amount := p.byteSize(float64(p.currentNum))
@@ -105,6 +136,15 @@ func (p *Progressbar) metrics(rate float64) []progressMetric {
 			kind: elapsedMetric, value: d, shown: d + " elapsed",
 			pair: render.Hint{Left: ansi.Text(d), Right: ansi.Text("elapsed")},
 		})
+	}
+	if p.itemLabels != nil {
+		label := p.activeLabel()
+		if label != "" {
+			ms = append(ms, progressMetric{
+				kind: itemLabelMetric, value: label, shown: label,
+				pair: render.Hint{Left: ansi.Text(label)},
+			})
+		}
 	}
 	return ms
 }
@@ -146,7 +186,7 @@ func (p *Progressbar) rateMetric(rate float64) progressMetric {
 }
 
 // view returns the progress data with the metrics ms shown.
-func (p *Progressbar) view(ms []progressMetric) progressView {
+func (p *Progressbar) view(ms progressMetrics) progressView {
 	v := progressView{
 		Label:   p.label.OneLine(),
 		Current: p.currentNum,
@@ -165,6 +205,8 @@ func (p *Progressbar) view(ms []progressMetric) progressView {
 			field = &v.Remaining
 		case elapsedMetric:
 			field = &v.Elapsed
+		case itemLabelMetric:
+			field = &v.ItemLabel
 		default:
 			continue
 		}
@@ -194,8 +236,8 @@ func (p *Progressbar) rows(width, height int, now time.Time) ([]ansi.Text, error
 // metrics, the last first, until the bar keeps MinBarWidth; the bar then
 // takes the columns the rest of the frame leaves, up to MaxBarWidth. A row
 // that does not fit even without metrics is clipped.
-func (p *Progressbar) compact(width int, ms []progressMetric) (ansi.Text, error) {
-	for n := len(ms); n >= 0; n-- {
+func (p *Progressbar) compact(width int, ms progressMetrics) (ansi.Text, error) {
+	for n := range ms.candidates(width) {
 		v := p.view(ms[:n])
 		label, err := p.look.label.Render(v)
 		if err != nil {
@@ -223,7 +265,7 @@ func (p *Progressbar) compact(width int, ms []progressMetric) (ansi.Text, error)
 // first, and is omitted when none fits. The label is shortened, and then
 // dropped, before the bar goes below MinBarWidth; a row that does not fit
 // even without the label is clipped.
-func (p *Progressbar) stacked(width int, ms []progressMetric) ([]ansi.Text, error) {
+func (p *Progressbar) stacked(width int, ms progressMetrics) ([]ansi.Text, error) {
 	hint, n, err := p.look.fitHint(width, ms)
 	if err != nil {
 		return nil, err
@@ -315,8 +357,8 @@ func (p *Progressbar) bind(look render.Binding) (*progressLook, error) {
 // fitHint renders the hint of the first metrics of ms that fit in width
 // columns, the last dropped first, and returns how many it shows. Without
 // a fitting metric, the hint is empty and shows none; a hidden hint shows
-// all of them.
-func (l *progressLook) fitHint(width int, ms []progressMetric) (ansi.Text, int, error) {
+// all of them. Item labels are shortened before being dropped.
+func (l *progressLook) fitHint(width int, ms progressMetrics) (ansi.Text, int, error) {
 	if l.hint.Tmpl == nil {
 		return nil, len(ms), nil
 	}
@@ -324,7 +366,11 @@ func (l *progressLook) fitHint(width int, ms []progressMetric) (ansi.Text, int, 
 	for i, m := range ms {
 		pairs[i] = m.pair
 	}
-	for n := len(pairs); n > 0; n-- {
+	for n := range ms.candidates(width) {
+		if n == 0 {
+			break
+		}
+		pairs[n-1] = ms[n-1].pair
 		out, err := l.hint.Render(pairs[:n])
 		if err != nil {
 			return nil, 0, err

@@ -22,7 +22,7 @@ type parallelProgressRunner[T any] struct {
 	cancel   context.CancelCauseFunc
 	p        *Progressbar
 	slice    []T
-	yield    func(T) error
+	yield    func(int, T) error
 	jobs     chan int
 	wg       sync.WaitGroup
 	errOnce  sync.Once
@@ -83,7 +83,7 @@ func (r *parallelProgressRunner[T]) worker() {
 			if !ok {
 				return
 			}
-			err := r.runYield(r.slice[idx])
+			err := r.runYield(idx, r.slice[idx])
 			if err != nil && !errors.Is(err, errs.ErrSkip) {
 				r.setErr(err)
 				continue
@@ -93,7 +93,7 @@ func (r *parallelProgressRunner[T]) worker() {
 	}
 }
 
-func (r *parallelProgressRunner[T]) runYield(v T) (err error) {
+func (r *parallelProgressRunner[T]) runYield(index int, v T) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = &panicError{
@@ -102,7 +102,10 @@ func (r *parallelProgressRunner[T]) runYield(v T) (err error) {
 			}
 		}
 	}()
-	return r.yield(v)
+	if r.p.addLabel(index, v) {
+		defer r.p.removeLabel(index)
+	}
+	return r.yield(index, v)
 }
 
 func (r *parallelProgressRunner[T]) stackTrace(skip int) []byte {

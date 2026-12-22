@@ -369,6 +369,11 @@ func WithWorkers(workers int) option.Opt {
 	return progress.WithWorkers(workers)
 }
 
+// WithProgressItemLabel shows the active item label in slice, parallel and transform progress.
+func WithProgressItemLabel() option.Opt {
+	return progress.WithProgressItemLabel()
+}
+
 // NewMaxProgressBar returns progress bar towards the max number.
 func NewMaxProgressBar(ctx context.Context, label string, size int64, opts ...option.Opt) (*Progressbar, error) {
 	return progress.NewMaxProgressBar(ctx, label, size, opts...)

@@ -18,7 +18,8 @@ import (
 // Metrics is the end of the bar row of [Progress.Compact] bars. Other bars
 // show the metrics in the Hint row below the bar instead, and their Frame
 // receives an empty .Metrics. Hint renders the hint pairs of the metrics, each
-// with .Left and .Right, such as "6.2" and "MiB/s".
+// with .Left and .Right, such as "6.2" and "MiB/s". Progress bars over
+// titled items may append a title entry as a left-only pair.
 type Progress struct {
 	// MinBarWidth is the narrowest bar kept by dropping metrics, the last
 	// first, or by shortening the label. Zero takes 1.

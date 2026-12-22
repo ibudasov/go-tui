@@ -7,13 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/nfx/go-tui/theme"
 	"testing"
 	"time"
 
 	tui "github.com/nfx/go-tui"
 	"github.com/nfx/go-tui/internal/assert"
 	"github.com/nfx/go-tui/terst"
+	"github.com/nfx/go-tui/theme"
 )
 
 func TestProgressbarUpdatesAfterCompletion(t *testing.T) {
@@ -57,6 +57,47 @@ func TestProgressbarStacksOnTwoRowTerminal(t *testing.T) {
 	term.AwaitVisible("Copy  50%  ...", "2 / 4 items...")
 	assert.NoError(t, p.Close())
 	term.AwaitVisible()
+}
+
+func TestProgressbarShortensActiveItemLabelToFit(t *testing.T) {
+	term := newTerminal(t, 6)
+	terst.UseASCII(t)
+
+	const itemLabel = "active-item-label-that-is-too-long"
+	started := make(chan struct{})
+	continueProcessing := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		for _, err := range tui.NewSliceProgressBar(
+			t.Context(), "Copy", []string{itemLabel}, tui.WithProgressItemLabel(),
+		) {
+			if err != nil {
+				done <- err
+				return
+			}
+			close(started)
+			<-continueProcessing
+		}
+		done <- nil
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(failsafe):
+		t.Fatal("progress callback did not start")
+	}
+	term.AwaitVisible("Copy...", "0 / 1 items | 0.00 items/s | active-it…")
+	shown := term.Visible()
+	assert.Contains(t, shown, "active-it…")
+	assert.NotContains(t, shown, itemLabel)
+
+	close(continueProcessing)
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(failsafe):
+		t.Fatal("progress callback did not finish")
+	}
 }
 
 func TestSpinnerUpdatesAfterCompletion(t *testing.T) {

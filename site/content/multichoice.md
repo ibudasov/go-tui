@@ -139,6 +139,11 @@ selected, err := tui.Multichoice(ctx, "Services", services,
 )
 ```
 
+Items may implement `Title() string` to choose their default display, search,
+and answer label. The original item remains the selected result. A custom
+projection takes precedence over the default label resolver. See [Labels](themes.md#labels)
+for resolver precedence and struct field heuristics.
+
 Item-content templates receive the raw item. The inactive main content supplies
 search and default ranking text; active details do not affect matching. Focus
 and checkbox decoration remain outside those templates. The theme slot

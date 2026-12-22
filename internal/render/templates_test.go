@@ -5,16 +5,38 @@ package render
 
 import (
 	"errors"
-	"github.com/nfx/go-tui/internal/ansi"
-	"github.com/nfx/go-tui/internal/color"
-	"github.com/nfx/go-tui/theme"
 	"strings"
 	"testing"
 	"text/template"
 	"time"
 
+	"github.com/nfx/go-tui/internal/ansi"
+	"github.com/nfx/go-tui/internal/color"
+	"github.com/nfx/go-tui/theme"
+
 	"github.com/nfx/go-tui/internal/assert"
 )
+
+type titleResolverItem string
+
+func (item titleResolverItem) Title() string { return string(item) }
+
+type pointerTitleResolverItem string
+
+func (item *pointerTitleResolverItem) Title() string { return string(*item) }
+
+func TestItemLabelUsesTitleMethodSet(t *testing.T) {
+	labels := Labels{}
+	assert.Equal(t, "job", labels.ItemLabel(titleResolverItem("job")))
+	assert.Equal(t, "", labels.ItemLabel(titleResolverItem("")))
+
+	item := pointerTitleResolverItem("pointer job")
+	var wrapped any = &item
+	assert.Equal(t, "pointer job", labels.ItemLabel(wrapped))
+
+	var nilItem *pointerTitleResolverItem
+	assert.Equal(t, "<nil>", labels.ItemLabel(nilItem))
+}
 
 // compileTemplates compiles the built-in theme with test-specific edits.
 func compileTemplates(t *testing.T, edit func(*theme.Theme)) (*Compiled, error) {

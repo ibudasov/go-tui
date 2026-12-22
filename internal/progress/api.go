@@ -34,6 +34,14 @@ func WithWorkers(workers int) option.Opt {
 	})
 }
 
+// WithProgressItemLabel shows the active item label in slice, parallel and transform progress.
+func WithProgressItemLabel() option.Opt {
+	return option.OpT(func(p *Progressbar) error {
+		p.itemLabels = map[int]string{}
+		return nil
+	})
+}
+
 // NewMaxProgressBar returns progress bar towards the max number.
 func NewMaxProgressBar(ctx context.Context, label string, size int64, opts ...option.Opt) (*Progressbar, error) {
 	return newStartedProgressBar(ctx, label, size, opts...)
@@ -48,20 +56,26 @@ func NewSliceProgressBar[T any](ctx context.Context, label string, slice []T, op
 			yield(zero, err)
 			return
 		}
-		yieldable := true
+		completed := false
 		defer func() {
 			err = p.Close()
-			if err != nil && yieldable {
+			if err != nil && completed {
 				yield(zero, err)
 			}
 		}()
-		for _, v := range slice {
-			if !yield(v, nil) {
-				yieldable = false
+		for i, v := range slice {
+			continued := func() bool {
+				if p.addLabel(i, v) {
+					defer p.removeLabel(i)
+				}
+				return yield(v, nil)
+			}()
+			if !continued {
 				return
 			}
 			p.Add(1)
 		}
+		completed = true
 	}
 }
 
@@ -73,6 +87,16 @@ func NewParallelProgressBar[T any](
 	label string,
 	slice []T,
 	yield func(T) error,
+	opts ...option.Opt,
+) error {
+	return runIndexedProgressBar(ctx, label, slice, func(_ int, item T) error { return yield(item) }, opts...)
+}
+
+func runIndexedProgressBar[T any](
+	ctx context.Context,
+	label string,
+	slice []T,
+	yield func(int, T) error,
 	opts ...option.Opt,
 ) error {
 	// one bar, theme and binding for all workers; they only add to it
@@ -114,14 +138,9 @@ func NewTransformProgressBar[IN any, OUT any](
 	yield func(IN) (OUT, error),
 	opts ...option.Opt,
 ) ([]OUT, error) {
-	// workers receive indexes, because results land in the slot of their input
-	indexes := make([]int, len(slice))
-	for i := range indexes {
-		indexes[i] = i
-	}
 	slots := make([]*OUT, len(slice))
-	err := NewParallelProgressBar(ctx, label, indexes, func(i int) error {
-		out, err := yield(slice[i])
+	err := runIndexedProgressBar(ctx, label, slice, func(i int, item IN) error {
+		out, err := yield(item)
 		if err != nil {
 			return err
 		}

@@ -6,17 +6,40 @@ package render
 import (
 	"bytes"
 	"fmt"
-	"github.com/nfx/go-tui/internal/ansi"
 	"reflect"
 	"strings"
+
+	"github.com/nfx/go-tui/internal/ansi"
 )
 
-// ChoiceLabels owns the shared label contract without widget interaction state.
-type ChoiceLabels struct{}
+// Labels owns the shared label contract without widget interaction state.
+type Labels struct{}
+
+type titled interface{ Title() string }
+
+func (d Labels) titledLabel(item any) (string, bool) {
+	x, ok := item.(titled)
+	if !ok || d.nilValue(reflect.ValueOf(item)) {
+		return "", false
+	}
+	return x.Title(), true
+}
+
+func (d Labels) nilValue(value reflect.Value) bool {
+	if !value.IsValid() {
+		return true
+	}
+	switch value.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return value.IsNil()
+	default:
+		return false
+	}
+}
 
 // ItemLabel gives choice widgets a consistent label for display and search.
-func (d ChoiceLabels) ItemLabel(item any) string {
-	label, ok := d.structLabel(item)
+func (d Labels) ItemLabel(item any) string {
+	label, ok := d.titledLabel(item)
 	if ok {
 		return label
 	}
@@ -24,14 +47,18 @@ func (d ChoiceLabels) ItemLabel(item any) string {
 	if ok {
 		return label
 	}
+	label, ok = d.structLabel(item)
+	if ok {
+		return label
+	}
 	return fmt.Sprint(item)
 }
 
 // rowLabel flattens item labels to fit single-line choice slots.
-func (d ChoiceLabels) rowLabel(item any) string { return ansi.Text(d.ItemLabel(item)).OneLine() }
+func (d Labels) rowLabel(item any) string { return ansi.Text(d.ItemLabel(item)).OneLine() }
 
 // PlainText removes terminal styling and preserves word boundaries for ranking.
-func (ChoiceLabels) PlainText(t ansi.Text) string {
+func (Labels) PlainText(t ansi.Text) string {
 	var b strings.Builder
 	for seg := range t.Segments() {
 		if seg.IsText() {
@@ -44,7 +71,7 @@ func (ChoiceLabels) PlainText(t ansi.Text) string {
 }
 
 // structLabel extracts a label from struct items using tags and common field names.
-func (d ChoiceLabels) structLabel(item any) (string, bool) {
+func (d Labels) structLabel(item any) (string, bool) {
 	value, ok := d.indirectValue(reflect.ValueOf(item))
 	if !ok || value.Kind() != reflect.Struct {
 		return "", false
@@ -57,7 +84,7 @@ func (d ChoiceLabels) structLabel(item any) (string, bool) {
 }
 
 // stringerLabel returns String() output, including pointer-receiver methods on struct values.
-func (d ChoiceLabels) stringerLabel(item any) (string, bool) {
+func (d Labels) stringerLabel(item any) (string, bool) {
 	x, ok := item.(fmt.Stringer)
 	if ok {
 		return x.String(), true
@@ -68,7 +95,7 @@ func (d ChoiceLabels) stringerLabel(item any) (string, bool) {
 	}
 	ptr := reflect.New(value.Type())
 	ptr.Elem().Set(value)
-	x, ok = ptr.Interface().(fmt.Stringer)
+	x, ok = reflect.TypeAssert[fmt.Stringer](ptr)
 	if !ok {
 		return "", false
 	}
@@ -76,7 +103,7 @@ func (d ChoiceLabels) stringerLabel(item any) (string, bool) {
 }
 
 // annotatedStructLabel resolves fields explicitly marked as label.
-func (d ChoiceLabels) annotatedStructLabel(value reflect.Value) (string, bool) {
+func (d Labels) annotatedStructLabel(value reflect.Value) (string, bool) {
 	rt := value.Type()
 	for i := range rt.NumField() {
 		field := rt.Field(i)
@@ -92,7 +119,7 @@ func (d ChoiceLabels) annotatedStructLabel(value reflect.Value) (string, bool) {
 }
 
 // heuristicStructLabel resolves labels from common field names.
-func (d ChoiceLabels) heuristicStructLabel(value reflect.Value) (string, bool) {
+func (d Labels) heuristicStructLabel(value reflect.Value) (string, bool) {
 	rt := value.Type()
 	for _, want := range []string{
 		"label",
@@ -120,7 +147,7 @@ func (d ChoiceLabels) heuristicStructLabel(value reflect.Value) (string, bool) {
 }
 
 // valueLabel stringifies an annotated or heuristic field and skips empty values.
-func (d ChoiceLabels) valueLabel(value reflect.Value) (string, bool) {
+func (d Labels) valueLabel(value reflect.Value) (string, bool) {
 	value, ok := d.indirectValue(value)
 	if !ok {
 		return "", false
@@ -158,14 +185,14 @@ func (d ChoiceLabels) valueLabel(value reflect.Value) (string, bool) {
 }
 
 // isLabelTag recognizes explicit label annotations shared by choice widgets.
-func (d ChoiceLabels) isLabelTag(tag reflect.StructTag) bool {
+func (d Labels) isLabelTag(tag reflect.StructTag) bool {
 	return strings.EqualFold(strings.TrimSpace(tag.Get("header")), "label") ||
 		d.hasLabelOption(tag.Get("tui")) ||
 		strings.EqualFold(strings.TrimSpace(tag.Get("label")), "true")
 }
 
 // hasLabelOption checks whether a comma-separated tag contains "label".
-func (d ChoiceLabels) hasLabelOption(tag string) bool {
+func (d Labels) hasLabelOption(tag string) bool {
 	for option := range strings.SplitSeq(tag, ",") {
 		if strings.EqualFold(strings.TrimSpace(option), "label") {
 			return true
@@ -175,7 +202,7 @@ func (d ChoiceLabels) hasLabelOption(tag string) bool {
 }
 
 // indirectValue dereferences interface/pointer wrappers and rejects nil values.
-func (d ChoiceLabels) indirectValue(value reflect.Value) (reflect.Value, bool) {
+func (d Labels) indirectValue(value reflect.Value) (reflect.Value, bool) {
 	if !value.IsValid() {
 		return reflect.Value{}, false
 	}

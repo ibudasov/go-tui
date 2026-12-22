@@ -37,6 +37,38 @@ func TestWithWorkersSetsConfiguredValue(t *testing.T) {
 	assert.Equal(t, 7, p.workers)
 }
 
+type progressTitle string
+
+func (item progressTitle) Title() string { return string(item) }
+
+func TestProgressLabelsUseBoundedSlotsAndLowestInputIndex(t *testing.T) {
+	p := newProgressbar(t.Context())
+	t.Cleanup(func() {
+		p.cancel(nil)
+		p.ticker.Stop()
+	})
+	p.io = &term.IO{}
+	p.maxNum = 100
+	p.workers = 2
+	p.itemLabels = map[int]string{}
+
+	assert.True(t, p.addLabel(0, "plain text"))
+	assert.True(t, !p.addLabel(1, progressTitle("")))
+	assert.Equal(t, 1, len(p.itemLabels))
+
+	assert.True(t, p.addLabel(8, progressTitle("high")))
+	assert.True(t, p.addLabel(2, progressTitle("low")))
+	assert.Equal(t, 3, len(p.itemLabels))
+	assert.Equal(t, "plain text", p.activeLabel())
+
+	p.removeLabel(0)
+	assert.Equal(t, "low", p.activeLabel())
+	p.removeLabel(2)
+	assert.Equal(t, "high", p.activeLabel())
+	p.removeLabel(8)
+	assert.Equal(t, "", p.activeLabel())
+}
+
 func TestNewParallelProgressBarRunsConcurrently(t *testing.T) {
 	tests := []struct {
 		name    string

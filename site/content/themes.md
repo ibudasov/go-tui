@@ -178,10 +178,18 @@ Renders relative time such as `12sec ago`, `3hr ago`, or `in 2min`.
 tui.WithTemplate(`.Name`, `(ago .UpdatedAt)`) // details show on the active row
 ```
 
-### Choice label helper
+### Labels
 
-[Dropdown](dropdowns.md#presentation) and [multichoice](multichoice.md#templates) templates also expose `label`, which resolves a
-display label using tags, common field names, `fmt.Stringer`, then `fmt.Sprint`.
+[Dropdown](dropdowns.md#presentation) and [multichoice](multichoice.md#templates) templates expose the `label` helper. Progress bars with [`WithProgressItemLabel`](progressbar.md#withprogressitemlabel) use the same resolver.
+
+The resolver checks an item's `Title() string` method first. An empty result is an explicit empty label. Next it checks `fmt.Stringer`, including pointer-receiver methods on struct values. For structs, it then checks exported fields marked with `header:"label"`, `tui:"label"`, or `label:"true"`, in declaration order. If none gives a label, it tries exported fields named `Label`, `Name`, `Title`, `Description`, `DisplayName`, `FullName`, `Summary`, `Text`, or `Subject`, in that priority order, ignoring case. A field supplies a label when it is a nonempty string or implements `fmt.Stringer`; surrounding whitespace is trimmed for field values. As a final fallback, it uses `fmt.Sprint(item)`.
+
+Custom projections can bypass this resolver or call `label` on the projected value.
+
+```go
+type Job struct { ID int; Name string }
+func (j Job) Title() string { return j.Name }
+```
 
 ```go
 th.Dropdown.Active = `{{ accent "> " .Value }}`
