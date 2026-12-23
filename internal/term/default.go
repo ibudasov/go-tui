@@ -5,6 +5,7 @@ package term
 
 import (
 	"context"
+	"github.com/nfx/go-tui/internal/backend"
 	"github.com/nfx/go-tui/internal/color"
 	"github.com/nfx/go-tui/internal/render"
 	"github.com/nfx/go-tui/theme"
@@ -39,6 +40,25 @@ type Terminal struct {
 	// themeMu serializes installations, so that an edit of the installed
 	// theme cannot lose a concurrent one. It is never held while rendering.
 	themeMu sync.Mutex
+}
+
+// PromptBackendFor resolves the backend bound to ctx, if any.
+func (t *Terminal) PromptBackendFor(ctx context.Context) backend.Backend {
+	if binding := backend.FromContext(ctx); binding != nil {
+		return binding.Backend
+	}
+	return nil
+}
+
+// BatchPresentation reports whether the workflow has a prompt backend.
+func (t *Terminal) BatchPresentation(ctx context.Context) bool {
+	binding := backend.FromContext(ctx)
+	return binding != nil && binding.Backend != nil
+}
+
+// OutputIsTerminalFor checks the writer only when the current workflow may interact locally.
+func (t *Terminal) OutputIsTerminalFor(ctx context.Context, out io.Writer) bool {
+	return !t.BatchPresentation(ctx) && OutputIsTerminal(out)
 }
 
 func (t *Terminal) CurrentTheme() *render.Compiled { return t.Theme.Load() }
