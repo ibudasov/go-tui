@@ -13,6 +13,8 @@ import (
 	"unicode"
 
 	"github.com/nfx/go-tui/internal/ansi"
+	"github.com/nfx/go-tui/internal/backend"
+	"github.com/nfx/go-tui/internal/color"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/term"
@@ -146,8 +148,13 @@ func (m *multichoice) addBatch(arrivals <-chan itPair, pair itPair, more bool) (
 
 // run emits an answer only after successful interaction and cleanup.
 func (m *multichoice) run(ctx context.Context, o ...option.Opt) error {
-	if err := m.prepare(o); err != nil {
+	err := m.prepare(o)
+	if err != nil {
 		return err
+	}
+	impl := term.Default.PromptBackendFor(ctx)
+	if impl != nil {
+		return m.runBackend(ctx, impl)
 	}
 	if m.in == nil || m.out == nil {
 		in, out := term.DefaultStreams(ctx)
@@ -158,16 +165,76 @@ func (m *multichoice) run(ctx context.Context, o ...option.Opt) error {
 			m.out = out
 		}
 	}
-	if !term.OutputIsTerminal(m.out) {
+	if !term.Default.OutputIsTerminalFor(ctx, m.out) {
 		return m.answerFromDefault(ctx) // an automatic answer prints nothing
 	}
-	if err := m.interact(ctx); err != nil {
+	err = m.interact(ctx)
+	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	err = ctx.Err()
+	if err != nil {
 		return err
 	}
 	return m.showAnswer()
+}
+
+// runBackend binds the same projections and defaults used by terminal prompts before dispatch.
+func (m *multichoice) runBackend(ctx context.Context, impl backend.Backend) error {
+	if m.loading {
+		return errs.ErrUnsupportedPlatform
+	}
+	binding := backend.FromContext(ctx)
+	if binding != nil && binding.Theme != nil {
+		m.theme = binding.Theme
+	}
+	m.look = m.theme.Bind(color.ProfilePlain, color.Background{})
+	err := m.bind(m.look)
+	if err != nil {
+		return err
+	}
+	err = m.resolveDefault()
+	if err != nil {
+		return err
+	}
+	label, _, err := chromeChoiceFamily(m.theme.Templates.Multichoice.ChoiceFamily, m.look.Funcs, m.Label)
+	if err != nil {
+		return err
+	}
+	choices := make([]string, len(m.content))
+	details := make([]string, len(m.content))
+	for i := range choices {
+		choices[i] = backend.PlainText(m.content[i].String())
+		err = m.drawItem(i)
+		if err != nil {
+			return err
+		}
+		details[i] = backend.PlainText(m.details[i].String())
+	}
+	selected, err := impl.Multichoice(ctx, backend.Multichoice{
+		Label:          backend.PlainText(label.String()),
+		Choices:        choices,
+		Details:        details,
+		DefaultIndexes: m.indices(),
+	})
+	if err != nil {
+		return err
+	}
+	err = ctx.Err()
+	if err != nil {
+		return err
+	}
+	clear(m.selected)
+	m.count = 0
+	for _, index := range selected {
+		if index < 0 || index >= len(m.selected) || m.selected[index] {
+			return fmt.Errorf("%w: multichoice backend index %d outside %d choices or duplicated",
+				errs.ErrBug, index, len(m.selected))
+		}
+		m.selected[index] = true
+		m.count++
+	}
+	return nil
 }
 
 // interact owns terminal modes and frame cleanup, preserving both interaction and cleanup errors.

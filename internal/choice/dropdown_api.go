@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/nfx/go-tui/internal/backend"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/term"
@@ -82,6 +83,9 @@ func Dropdown[T any](ctx context.Context, label string, items []T, opts ...optio
 
 func DropdownLazy[V any](ctx context.Context, label string, itemFn iter.Seq2[V, error], o ...option.Opt) (V, error) {
 	var zero V
+	if itemFn == nil {
+		return zero, errs.ErrInvalidOption
+	}
 	d := newDropdown(ctx)
 	d.Label = label
 	d.target = targetOf[V]()
@@ -94,40 +98,80 @@ func DropdownLazy[V any](ctx context.Context, label string, itemFn iter.Seq2[V, 
 	if err != nil {
 		return zero, fmt.Errorf("templates: %w", err)
 	}
+	err = ctx.Err()
+	if err != nil {
+		return zero, err
+	}
+	// The producer belongs to this call and stops on every return path.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	d.Ctx = ctx
 	seq := iter.Seq2[any, error](func(yield func(any, error) bool) {
-		for v, err := range itemFn {
-			if !yield(v, err) {
+		for value, err := range itemFn {
+			if !yield(value, err) {
 				return
 			}
 		}
 	})
-	terminal := term.OutputIsTerminal(d.out)
-	// the producer is owned by this call: it stops on every return path
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	d.Ctx = ctx
-	var i int
-	if terminal {
+	terminal := term.Default.OutputIsTerminalFor(ctx, d.out)
+	var index int
+	impl := term.Default.PromptBackendFor(ctx)
+	if impl != nil {
+		index, err = d.selectLazyRemote(ctx, seq, impl)
+	} else if terminal {
 		d.startLazyProducer(ctx, seq)
-		i, err = d.selectIndex(ctx)
+		index, err = d.selectIndex(ctx)
 	} else {
-		i, err = d.answerLazyFromDefault(ctx, seq)
+		index, err = d.answerLazyFromDefault(ctx, seq)
 	}
 	if err != nil {
 		return zero, err
 	}
-	item := d.Items[i]
 	if terminal {
-		err = d.themedAnswer(label, i)
+		err = d.themedAnswer(label, index)
 		if err != nil {
 			return zero, fmt.Errorf("answer: %w", err)
 		}
 	}
-	valid, ok := item.(V)
-	if !ok && item != nil { // should never happen
-		return zero, fmt.Errorf("%w: expected %T, got %T", errs.ErrBug, valid, item)
+	item := d.Items[index]
+	value, ok := item.(V)
+	if !ok && item != nil {
+		return zero, fmt.Errorf("%w: expected %T, got %T", errs.ErrBug, zero, item)
 	}
-	return valid, nil
+	return value, nil
+}
+
+// selectLazyRemote collects a finite source before dispatching its choices.
+func (d *dropdown) selectLazyRemote(
+	ctx context.Context,
+	source iter.Seq2[any, error],
+	impl backend.Backend,
+) (int, error) {
+	d.startLazyProducer(ctx, source)
+	for {
+		select {
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		case item, ok := <-d.itItems:
+			if !ok {
+				err := ctx.Err()
+				if err != nil {
+					return -1, err
+				}
+				if len(d.Items) == 0 {
+					return -1, errs.ErrEmptyLazyResult
+				}
+				return d.chooseRemote(ctx, impl)
+			}
+			if item.err != nil {
+				return -1, item.err
+			}
+			if len(d.Items) >= 10000 {
+				return -1, fmt.Errorf("%w: lazy choice limit 10000 reached", errs.ErrBug)
+			}
+			d.Items = append(d.Items, item.item)
+		}
+	}
 }
 
 func DropdownIndex(ctx context.Context, label string, items []any, o ...option.Opt) (int, error) {

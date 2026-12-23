@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/term"
 )
@@ -55,17 +56,25 @@ func FilePicker(ctx context.Context, title string, o ...option.Opt) (string, err
 	if err != nil {
 		return "", err
 	}
+	if term.Default.BatchPresentation(ctx) {
+		return "", errs.ErrUnsupportedPlatform
+	}
+	return f.walk(ctx, title, d, o)
+}
+
+// walk follows directory selections until it resolves a file path.
+func (f *filePicker) walk(ctx context.Context, title string, d *dropdown, o []option.Opt) (string, error) {
 	stack := []os.DirEntry{
 		&dirEntry{name: f.start, isDir: true},
 	}
-	terminal := term.OutputIsTerminal(d.out)
+	terminal := term.Default.OutputIsTerminalFor(ctx, d.out)
 	if !terminal && !d.canAnswer() {
 		// nothing can answer, so no directory is walked
 		return "", option.NoDefault(title)
 	}
 	visited := walked{}
 	for stack[len(stack)-1].IsDir() {
-		dirName := joinStack(stack)
+		dirName := f.joinStack(stack)
 		if !terminal && visited.revisits(dirName) {
 			return "", option.BadDefault("walks %s again", dirName)
 		}
@@ -85,7 +94,7 @@ func FilePicker(ctx context.Context, title string, o ...option.Opt) (string, err
 		}
 		if !entry.IsDir() {
 			path := filepath.Join(dirName, entry.Name())
-			err = f.answer(d, title, path)
+			err = f.answer(ctx, d, title, path)
 			if err != nil {
 				return "", err
 			}

@@ -96,7 +96,7 @@ func newFilePicker(ctx context.Context, o ...option.Opt) (*filePicker, *dropdown
 			return nil, nil, err
 		}
 	}
-	if f.start == "" {
+	if f.start == "" && !term.Default.BatchPresentation(ctx) {
 		wd, err := os.Getwd()
 		if err != nil {
 			return nil, nil, fmt.Errorf("pwd: %w", err)
@@ -178,8 +178,8 @@ type fileView struct {
 
 // answer retains the chosen path once, after every directory dropdown has
 // cleared. Without a terminal nothing is retained.
-func (f *filePicker) answer(d *dropdown, title, path string) error {
-	if !term.OutputIsTerminal(d.out) {
+func (f *filePicker) answer(ctx context.Context, d *dropdown, title, path string) error {
+	if !term.Default.OutputIsTerminalFor(ctx, d.out) {
 		return nil
 	}
 	err := d.retain(title, path)
@@ -193,7 +193,7 @@ func (f *filePicker) answer(d *dropdown, title, path string) error {
 func (d *dropdown) canAnswer() bool { return d.def.Set || d.OneReturn }
 
 // joinStack is the path of the directory on top of the stack.
-func joinStack(stack []os.DirEntry) string {
+func (f *filePicker) joinStack(stack []os.DirEntry) string {
 	parts := make([]string, len(stack))
 	for i, e := range stack {
 		parts[i] = e.Name()
@@ -225,7 +225,7 @@ func (f *filePicker) choose(
 		}
 		return -1, errs.ErrSkip
 	}
-	if !term.OutputIsTerminal(d.out) {
+	if !term.Default.OutputIsTerminalFor(ctx, d.out) {
 		return f.answerFromDefault(ctx, d, title, entries, items)
 	}
 	// the path is retained once, by answer

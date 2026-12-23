@@ -89,15 +89,15 @@ func FromContext(ctx context.Context) *Binding {
 }
 
 // WithBackend validates and snapshots the backend theme for a workflow.
-func WithBackend(ctx context.Context, value Backend) (context.Context, error) {
-	if value == nil {
+func WithBackend(ctx context.Context, impl Backend) (context.Context, error) {
+	if impl == nil {
 		return ctx, nil
 	}
-	compiled, err := render.Compile(value.Theme())
+	compiled, err := render.Compile(impl.Theme())
 	if err != nil {
 		return nil, err
 	}
-	return context.WithValue(ctx, bindingKey{}, &Binding{Backend: value, Theme: compiled}), nil
+	return context.WithValue(ctx, bindingKey{}, &Binding{Backend: impl, Theme: compiled}), nil
 }
 
 // PlainText removes terminal styling and controls while preserving visible

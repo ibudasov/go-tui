@@ -12,6 +12,8 @@ import (
 	"slices"
 
 	"github.com/nfx/go-tui/internal/ansi"
+	"github.com/nfx/go-tui/internal/backend"
+	"github.com/nfx/go-tui/internal/color"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/render"
@@ -104,8 +106,8 @@ func (d *dropdown) pick(ctx context.Context, label string, items []any) (int, er
 	if err != nil {
 		return -1, err
 	}
-	if !term.OutputIsTerminal(d.out) {
-		return i, nil // an automatic answer prints nothing
+	if !term.Default.OutputIsTerminalFor(ctx, d.out) {
+		return i, nil
 	}
 	err = d.themedAnswer(label, i)
 	if err != nil {
@@ -114,6 +116,7 @@ func (d *dropdown) pick(ctx context.Context, label string, items []any) (int, er
 	return i, nil
 }
 
+// dropdownIndex routes a choice through the bound backend or terminal.
 func (d *dropdown) dropdownIndex(ctx context.Context) (int, error) {
 	// we must always parse templates, because we may still
 	// want to show the answer in the call after this one.
@@ -121,7 +124,152 @@ func (d *dropdown) dropdownIndex(ctx context.Context) (int, error) {
 	if err != nil {
 		return -1, fmt.Errorf("templates: %w", err)
 	}
+	impl := term.Default.PromptBackendFor(ctx)
+	if impl != nil {
+		return d.chooseRemote(ctx, impl)
+	}
 	return d.selectIndex(ctx)
+}
+
+// chooseRemote projects and submits one choice without acquiring host terminal state.
+func (d *dropdown) chooseRemote(ctx context.Context, impl backend.Backend) (int, error) {
+	err := ctx.Err()
+	if err != nil {
+		return -1, err
+	}
+	if len(d.Items) == 0 {
+		return -1, errs.ErrNoItems
+	}
+	if d.OneReturn && len(d.Items) == 1 {
+		return 0, nil
+	}
+	request, err := d.projectRemoteChoices(ctx)
+	if err != nil {
+		return -1, err
+	}
+	defaultIndex, err := d.remoteDefaultIndex()
+	if err != nil {
+		return -1, err
+	}
+	if hint, ok := d.def.Raw.(string); ok && defaultIndex < 0 && hint != "" {
+		index, found := d.uniqueLabelPrefix(request.Choices, hint)
+		if found {
+			defaultIndex = index
+		}
+	}
+	if defaultIndex >= 0 {
+		request.DefaultIndex = &defaultIndex
+	}
+	err = ctx.Err()
+	if err != nil {
+		return -1, err
+	}
+	return d.submitRemoteChoice(ctx, impl, *request)
+}
+
+// projectRemoteChoices binds the theme and projects the backend request.
+func (d *dropdown) projectRemoteChoices(ctx context.Context) (*backend.Dropdown, error) {
+	d.inherit = d.theme.Bind(color.ProfilePlain, color.Background{})
+	err := d.bindOnce()
+	if err != nil {
+		return nil, err
+	}
+	err = d.renderChrome()
+	if err != nil {
+		return nil, err
+	}
+	label := backend.PlainText(d.label.String())
+	choices := make([]string, len(d.Items))
+	details := make([]string, len(d.Items))
+	if label == "" {
+		label = "Choose an option"
+	}
+	for i, item := range d.Items {
+		err := ctx.Err()
+		if err != nil {
+			return nil, err
+		}
+		content, err := d.projectContent(d.slot.value, item)
+		if err != nil {
+			return nil, fmt.Errorf("choice %d: %w", i, err)
+		}
+		choices[i] = backend.PlainText(content.String())
+		detail, err := d.projectDetails(d.slot.details, item)
+		if err != nil {
+			return nil, fmt.Errorf("choice %d details: %w", i, err)
+		}
+		details[i] = backend.PlainText(detail.String())
+	}
+	return &backend.Dropdown{
+		Label:      label,
+		Choices:    choices,
+		Details:    details,
+		HideAnswer: d.hidesAnswer(),
+	}, nil
+}
+
+// uniqueLabelPrefix returns the index of a single matching label, if present.
+func (d *dropdown) uniqueLabelPrefix(labels []string, hint string) (int, bool) {
+	t := trie.NewTrie()
+	for i, label := range labels {
+		t.Add(ansi.Text(label), i)
+	}
+	matches, err := trie.HintFromTrie(t)(hint)
+	if err != nil {
+		return 0, false
+	}
+	if len(matches) != 1 {
+		return 0, false
+	}
+	return matches[0], true
+}
+
+// submitRemoteChoice validates the backend's selected source index.
+func (d *dropdown) submitRemoteChoice(
+	ctx context.Context,
+	impl backend.Backend,
+	request backend.Dropdown,
+) (int, error) {
+	i, err := impl.Dropdown(ctx, request)
+	if err != nil {
+		return -1, err
+	}
+	err = ctx.Err()
+	if err != nil {
+		return -1, err
+	}
+	if i < 0 || i >= len(d.Items) {
+		return -1, fmt.Errorf("%w: backend index %d outside %d choices", errs.ErrBug, i, len(d.Items))
+	}
+	return i, nil
+}
+
+// remoteDefaultIndex resolves the configured default against the choices.
+func (d *dropdown) remoteDefaultIndex() (int, error) {
+	if !d.def.Set {
+		return -1, nil
+	}
+	if !d.target.accepts(d.def.Raw) {
+		if _, hint := d.def.Raw.(string); !hint {
+			return -1, option.BadDefault("%T has the wrong type", d.def.Raw)
+		}
+		return -1, nil
+	}
+	matches, err := d.target.matches(d.def.Raw, d.Items)
+	if err != nil {
+		return -1, err
+	}
+	if len(matches) == 0 {
+		if _, hint := d.def.Raw.(string); hint {
+			return -1, nil
+		}
+		return -1, option.BadDefault("%T matches no entry", d.def.Raw)
+	}
+	i, err := uniqueMatch(matches, fmt.Sprintf("%T value", d.def.Raw))
+	if err != nil {
+		return -1, err
+	}
+	return i, nil
 }
 
 // selectIndex runs a dropdown with parsed templates and returns the original
@@ -130,7 +278,7 @@ func (d *dropdown) selectIndex(ctx context.Context) (int, error) {
 	if len(d.Items) == 0 && d.itItems == nil && (d.other == "" || !term.OutputIsTerminal(d.out)) {
 		return -1, errs.ErrNoItems
 	}
-	if !term.OutputIsTerminal(d.out) {
+	if !term.Default.OutputIsTerminalFor(ctx, d.out) {
 		err := ctx.Err()
 		if err != nil {
 			return -1, err
@@ -218,12 +366,14 @@ func (d *dropdown) seedFirst(relevant []int) {
 	}
 }
 
+// newDropdown captures the workflow theme and acquires streams only for local prompts.
 func newDropdown(ctx context.Context) *dropdown {
-	in, out := term.DefaultStreams(ctx)
 	theme := term.Default.CurrentTheme()
-	return &dropdown{
-		in:            in,
-		out:           out,
+	impl := backend.FromContext(ctx)
+	if impl != nil {
+		theme = impl.Theme
+	}
+	d := &dropdown{
 		Ctx:           ctx,
 		Label:         "Select from list",
 		makeTermIO:    term.MakePromptIO,
@@ -232,6 +382,10 @@ func newDropdown(ctx context.Context) *dropdown {
 		theme:         theme,
 		family:        theme.Templates.Dropdown,
 	}
+	if !term.Default.BatchPresentation(ctx) {
+		d.in, d.out = term.DefaultStreams(ctx)
+	}
+	return d
 }
 
 func (d *dropdown) isOther(i int) bool {
