@@ -91,7 +91,7 @@ func presetTheme() Theme {
 		Palette:  Palette{},
 		Symbols:  unicodeSymbols.clone(),
 		Spinner:  Spinner{Interval: spinnerInterval},
-		Progress: Progress{MinBarWidth: 1},
+		Progress: Progress{Interval: progressInterval, MinBarWidth: 1},
 		Table:    Table{ColumnGap: 2, MinColumnWidth: 1},
 		JSON:     JSON{Indent: "  "},
 	}

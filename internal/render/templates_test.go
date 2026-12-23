@@ -476,7 +476,7 @@ func TestProgressStyleValidation(t *testing.T) {
 	// a theme built by hand stacks the metrics below the bar, like the preset
 	c, err := Compile(theme.Theme{})
 	assert.NoError(t, err)
-	assert.Equal(t, theme.Progress{MinBarWidth: 1}, c.Source.Progress)
+	assert.Equal(t, theme.Progress{Interval: 100 * time.Millisecond, MinBarWidth: 1}, c.Source.Progress)
 	c, err = Compile(theme.New())
 	assert.NoError(t, err)
 	assert.Equal(t, theme.New().Progress, c.Source.Progress)
@@ -485,13 +485,14 @@ func TestProgressStyleValidation(t *testing.T) {
 	th.Symbols.BarFill, th.Symbols.BarHead = "#", ""
 	c, err = Compile(th)
 	assert.NoError(t, err)
-	assert.Equal(t, theme.Progress{MinBarWidth: 1, MaxBarWidth: 3}, c.Source.Progress)
+	assert.Equal(t, theme.Progress{Interval: 100 * time.Millisecond, MinBarWidth: 1, MaxBarWidth: 3}, c.Source.Progress)
 	assert.Equal(t, "#", c.Source.Symbols.BarFill)
 	assert.Equal(t, "╸", c.Source.Symbols.BarHead)
 	for _, tc := range []struct {
 		style theme.Progress
 		want  string
 	}{
+		{theme.Progress{Interval: -1}, "theme.Progress.Interval: -1ns: must not be negative"},
 		{theme.Progress{MinBarWidth: -1}, "theme.Progress.MinBarWidth: -1: must not be negative"},
 		{theme.Progress{MaxBarWidth: -1}, "theme.Progress.MaxBarWidth: -1: must not be negative"},
 		{theme.Progress{MinBarWidth: 5, MaxBarWidth: 4}, "theme.Progress.MaxBarWidth: 4: below MinBarWidth 5"},

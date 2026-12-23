@@ -11,6 +11,7 @@ import (
 	"iter"
 
 	"github.com/nfx/go-tui/internal/ansi"
+	"github.com/nfx/go-tui/internal/backend"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 )
@@ -160,7 +161,7 @@ func NewTransformProgressBar[IN any, OUT any](
 }
 
 func NewFileProgressReader(ctx context.Context, r io.Reader, label string, o ...option.Opt) (*WrapReader, error) {
-	p := newProgressbar(ctx)
+	p := newProgressbarFor(ctx)
 	started := false
 	defer func() {
 		if !started {
@@ -178,28 +179,18 @@ func NewFileProgressReader(ctx context.Context, r io.Reader, label string, o ...
 	if err != nil {
 		return nil, fmt.Errorf("size: %w", err)
 	}
-	err = p.bindLook(ctx)
-	if err != nil {
-		return nil, err
-	}
 	p.bytes = true
 	p.showRate = true
 	p.showEstimate = true
 	p.maxNum = size
 	p.label = ansi.Text(label)
-	p.io, err = p.makeTermIO(p.in, p.out)
-	if errors.Is(err, errs.ErrNoTTY) {
-		p.io = nil
-		p.ticker.Stop()
+	err = p.startFileOutput(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p.io == nil {
 		started = true
 		return wrap, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("make io: %w", err)
-	}
-	err = p.io.RestoreMode()
-	if err != nil {
-		return nil, fmt.Errorf("restore: %w", err)
 	}
 	p.startedAt = p.now()
 	p.redrawAt = p.startedAt
@@ -210,4 +201,30 @@ func NewFileProgressReader(ctx context.Context, r io.Reader, label string, o ...
 	started = true
 	go p.start(p.ctx) //nolint:contextcheck // p.ctx derives from ctx and is canceled by Close
 	return wrap, nil
+}
+
+func (p *Progressbar) startFileOutput(ctx context.Context) error {
+	impl := backend.FromContext(ctx)
+	if impl != nil && impl.Backend != nil {
+		return p.startRemoteOutput(ctx, impl)
+	}
+	err := p.bindLook(ctx)
+	if err != nil {
+		return err
+	}
+	io, err := p.makeTermIO(p.in, p.out)
+	if errors.Is(err, errs.ErrNoTTY) {
+		p.io = nil
+		p.ticker.Stop()
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("make io: %w", err)
+	}
+	p.io = io
+	err = p.io.RestoreMode()
+	if err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	return nil
 }

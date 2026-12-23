@@ -5,7 +5,10 @@ package theme
 
 import (
 	"fmt"
+	"time"
 )
+
+const progressInterval = 100 * time.Millisecond
 
 // Progress configures progress bars: their geometry and their rows. The glyphs
 // are [Symbols.BarFill], [Symbols.BarHead] and [Symbols.BarEmpty].
@@ -21,6 +24,8 @@ import (
 // with .Left and .Right, such as "6.2" and "MiB/s". Progress bars over
 // titled items may append a title entry as a left-only pair.
 type Progress struct {
+	// Interval is the redraw step of a bar. Zero takes 100ms.
+	Interval time.Duration
 	// MinBarWidth is the narrowest bar kept by dropping metrics, the last
 	// first, or by shortening the label. Zero takes 1.
 	MinBarWidth int
@@ -41,8 +46,14 @@ type Progress struct {
 	Frame Template
 }
 
-// normalize takes 1 for a zero MinBarWidth and validates the widths.
+// normalize fills the interval and the zero MinBarWidth, and validates both.
 func (s Progress) normalize() (Progress, error) {
+	switch {
+	case s.Interval < 0:
+		return s, fmt.Errorf("theme.Progress.Interval: %v: must not be negative", s.Interval)
+	case s.Interval == 0:
+		s.Interval = progressInterval
+	}
 	switch {
 	case s.MinBarWidth < 0:
 		return s, fmt.Errorf("theme.Progress.MinBarWidth: %d: must not be negative", s.MinBarWidth)

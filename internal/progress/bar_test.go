@@ -12,11 +12,13 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nfx/go-tui/internal/ansi"
+	"github.com/nfx/go-tui/internal/backend"
 	"github.com/nfx/go-tui/internal/color"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
@@ -226,6 +228,62 @@ func TestNewMaxProgressBar(t *testing.T) {
 
 	// Add should be a no-op without a TTY.
 	p.Add(3)
+}
+
+func TestNewMaxProgressBarUsesRemoteBackend(t *testing.T) {
+	remote := &captureTextBackend{}
+	ctx, err := backend.WithBackend(t.Context(), remote)
+	assert.NoError(t, err)
+	p, err := NewMaxProgressBar(ctx, "remote", 1)
+	assert.NoError(t, err)
+	assert.NotNil(t, p.remote)
+	assert.Equal(t, time.Hour, p.theme.Source.Progress.Interval)
+
+	p.Add(1)
+	assert.NoError(t, p.Close())
+
+	remote.mu.Lock()
+	defer remote.mu.Unlock()
+	assert.True(t, len(remote.values) >= 2)
+	assert.Contains(t, remote.values[len(remote.values)-1], "100%")
+}
+
+type captureTextBackend struct {
+	mu     sync.Mutex
+	values []string
+}
+
+func (*captureTextBackend) Theme() theme.Theme {
+	value := theme.New()
+	value.Progress.Interval = time.Hour
+	return value
+}
+
+func (*captureTextBackend) Multichoice(context.Context, backend.Multichoice) ([]int, error) {
+	return nil, errs.ErrUnsupportedPlatform
+}
+func (*captureTextBackend) Table(context.Context, backend.Table) error {
+	return errs.ErrUnsupportedPlatform
+}
+
+func (b *captureTextBackend) Writer(context.Context) func(string) {
+	return func(value string) {
+		b.mu.Lock()
+		b.values = append(b.values, value)
+		b.mu.Unlock()
+	}
+}
+
+func (b *captureTextBackend) Dropdown(context.Context, backend.Dropdown) (int, error) {
+	return 0, errs.ErrUnsupportedPlatform
+}
+
+func (b *captureTextBackend) Reader(
+	context.Context,
+	backend.Input,
+	func(context.Context, backend.Answer) bool,
+) error {
+	return errs.ErrUnsupportedPlatform
 }
 
 func TestNewMaxProgressBarAppliesOptions(t *testing.T) {
