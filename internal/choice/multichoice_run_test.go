@@ -291,7 +291,7 @@ func TestMultichoiceLazyDefaultState(t *testing.T) {
 		{"duplicate", []any{"api", "api"}, "api", nil, []int{}, nil},
 		{"manually unchecked", []any{"api", "other"}, "api", []int{0, 0}, []int{}, nil},
 		{"already checked", []any{"api", "other"}, "api", []int{0}, []int{0}, nil},
-		{"empty", nil, "api", nil, nil, errs.ErrEmptyLazyResult},
+		{"empty", nil, "api", nil, nil, errs.ErrSkip},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMultichoice(t.Context())
@@ -425,7 +425,7 @@ func TestMultichoiceLazyPublicFailures(t *testing.T) {
 		seq  func(func(string, error) bool)
 		want error
 	}{
-		{"empty", func(func(string, error) bool) {}, errs.ErrEmptyLazyResult},
+		{"empty", func(func(string, error) bool) {}, errs.ErrSkip},
 		{"error only", func(yield func(string, error) bool) { yield("", sentinel) }, sentinel},
 		{"late error", func(yield func(string, error) bool) {
 			if yield("api", nil) {

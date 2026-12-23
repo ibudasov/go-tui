@@ -159,7 +159,7 @@ func (d *dropdown) selectLazyRemote(
 					return -1, err
 				}
 				if len(d.Items) == 0 {
-					return -1, errs.ErrEmptyLazyResult
+					return -1, errs.ErrSkip
 				}
 				return d.chooseRemote(ctx, impl)
 			}

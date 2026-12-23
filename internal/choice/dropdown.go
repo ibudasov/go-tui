@@ -136,7 +136,7 @@ func (d *dropdown) chooseRemote(ctx context.Context, impl backend.Backend) (int,
 		return -1, err
 	}
 	if len(d.Items) == 0 {
-		return -1, errs.ErrNoItems
+		return -1, errs.ErrSkip
 	}
 	if d.OneReturn && len(d.Items) == 1 {
 		return 0, nil
@@ -274,7 +274,7 @@ func (d *dropdown) remoteDefaultIndex() (int, error) {
 // item index. [dropdown.run] returns a position in d.relevant instead.
 func (d *dropdown) selectIndex(ctx context.Context) (int, error) {
 	if len(d.Items) == 0 && d.itItems == nil && (d.other == "" || !term.OutputIsTerminal(d.out)) {
-		return -1, errs.ErrNoItems
+		return -1, errs.ErrSkip
 	}
 	if !term.Default.OutputIsTerminalFor(ctx, d.out) {
 		err := ctx.Err()

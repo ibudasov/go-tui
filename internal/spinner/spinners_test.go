@@ -141,7 +141,7 @@ func TestSpinnersOpt(t *testing.T) {
 
 	// Test with non-Spinners type
 	err = opt("not a spinner")
-	assert.ErrorIs(t, err, errs.ErrWrongWidget)
+	assert.ErrorIs(t, err, errs.ErrBug)
 }
 
 func TestNewSpinnersError(t *testing.T) {

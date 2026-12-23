@@ -29,7 +29,7 @@ func pickMultichoice[T any](
 	o []option.Opt,
 ) ([]T, error) {
 	if len(items) == 0 {
-		return nil, errs.ErrNoItems
+		return nil, errs.ErrSkip
 	}
 	snapshot := slices.Clone(items)
 	m := newMultichoice(ctx)

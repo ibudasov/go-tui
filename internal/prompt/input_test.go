@@ -91,8 +91,8 @@ func TestInputReadRunError(t *testing.T) {
 
 func TestInputOptWrongType(t *testing.T) {
 	err := option.OpT(func(*input) error { return nil })("nope")
-	if !errors.Is(err, errs.ErrWrongWidget) {
-		t.Fatalf("expected errs.ErrWrongWidget, got %v", err)
+	if !errors.Is(err, errs.ErrBug) {
+		t.Fatalf("expected errs.ErrBug, got %v", err)
 	}
 }
 

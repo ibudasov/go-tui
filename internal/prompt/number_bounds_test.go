@@ -80,5 +80,5 @@ func TestNumberInvalidBounds(t *testing.T) {
 		"x",
 		WithAtLeast(1),
 	)
-	assert.ErrorIs(t, err, errs.ErrWrongWidget)
+	assert.ErrorIs(t, err, errs.ErrBug)
 }

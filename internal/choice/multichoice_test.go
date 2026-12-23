@@ -153,7 +153,7 @@ func TestMultichoicePreparationAndCapabilities(t *testing.T) {
 		if err := one(newDropdown(t.Context())); err != nil {
 			t.Fatal(err)
 		}
-		if err := one(&struct{}{}); !errors.Is(err, errs.ErrWrongWidget) {
+		if err := one(&struct{}{}); !errors.Is(err, errs.ErrBug) {
 			t.Fatalf("input accepted choice option: %v", err)
 		}
 	}
@@ -663,7 +663,7 @@ func TestMultichoiceDefaults(t *testing.T) {
 	_, err = Multichoice(ctx, "Pick", []string{"a"})
 	assert.ErrorIs(t, err, errs.ErrNoTTY)
 	_, err = Multichoice(ctx, "Pick", []string{"a"}, WithOneReturn())
-	assert.ErrorIs(t, err, errs.ErrWrongWidget)
+	assert.ErrorIs(t, err, errs.ErrBug)
 
 	// when T is a slice, the whole value is one item first
 	groups := [][]string{{"a"}, {"b", "c"}}
@@ -726,19 +726,19 @@ func TestMultichoiceRejectsWithOther(t *testing.T) {
 	terst.Quiet(t)
 	ctx := t.Context()
 	_, err := Multichoice(ctx, "Pick", []string{"one"}, WithOther("manual"))
-	if !errors.Is(err, errs.ErrWrongWidget) {
+	if !errors.Is(err, errs.ErrBug) {
 		t.Fatal(err)
 	}
 	_, err = MultichoiceKVK(ctx, "Pick", map[string]int{"one": 1}, WithOther("manual"))
-	if !errors.Is(err, errs.ErrWrongWidget) {
+	if !errors.Is(err, errs.ErrBug) {
 		t.Fatal(err)
 	}
 	_, err = MultichoiceKVV(ctx, "Pick", map[string]int{"one": 1}, WithOther("manual"))
-	if !errors.Is(err, errs.ErrWrongWidget) {
+	if !errors.Is(err, errs.ErrBug) {
 		t.Fatal(err)
 	}
 	_, err = MultichoiceLazy(ctx, "Pick", lazySeq("one"), WithOther("manual"))
-	if !errors.Is(err, errs.ErrWrongWidget) {
+	if !errors.Is(err, errs.ErrBug) {
 		t.Fatal(err)
 	}
 }

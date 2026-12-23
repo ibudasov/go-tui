@@ -112,9 +112,9 @@ All predefined helper functions are documented on
 
 - `ErrUseOther`: the user confirmed the alternative supplied by `WithOther`.
 - `ErrNoTTY`: a prompt without an explicit `WithDefault` ran where the output is not a terminal.
-- `ErrSkip`: a selection widget has no items, including after a lazy source completes, or a progress item should be skipped. The deprecated `ErrNoItems` and `ErrEmptyLazyResult` also match `ErrSkip`.
+- `ErrSkip`: a selection widget has no items, including after a lazy source completes, or a progress item should be skipped.
 - `ErrInvalidOption`: invalid configuration, such as a nil validator, invalid regex, nonpositive worker count, or nonpositive table width.
 - `ErrNoSpace`: insufficient terminal space, including fewer than two rows when input rejection feedback is needed.
 - `ErrUnsupportedPlatform`: platform-specific feature unavailable.
-- `ErrBug`: an unexpected failure or incorrect use of the widget API, including applying an option to an unsupported widget. The deprecated `ErrWrongWidget` also matches `ErrBug`.
+- `ErrBug`: an unexpected failure or incorrect use of the widget API, including applying an option to an unsupported widget.
 - `ErrSpinnerStopped`: a child was added to a spinner that has already closed or failed.

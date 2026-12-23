@@ -116,7 +116,7 @@ func TestInputValidatorNilIsInvalidOption(t *testing.T) {
 
 func TestInputValidatorWrongWidget(t *testing.T) {
 	err := WithValidation(func(context.Context, string) error { return nil })(&struct{}{})
-	assert.ErrorIs(t, err, errs.ErrWrongWidget)
+	assert.ErrorIs(t, err, errs.ErrBug)
 }
 
 func TestInputValidatesDefault(t *testing.T) {

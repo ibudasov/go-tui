@@ -111,7 +111,7 @@ func (m *multichoice) startProducer(ctx context.Context) <-chan itPair {
 func (m *multichoice) finishLoading() error {
 	m.loading = false
 	if len(m.Items) == 0 {
-		return errs.ErrEmptyLazyResult
+		return errs.ErrSkip
 	}
 	err := m.resolveDefault()
 	if err != nil {

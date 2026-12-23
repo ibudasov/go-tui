@@ -110,7 +110,7 @@ func (m *multichoice) prepare(o []option.Opt) error {
 		return err
 	}
 	if !m.loading && len(m.Items) == 0 {
-		return errs.ErrNoItems
+		return errs.ErrSkip
 	}
 	err = m.parseTemplates()
 	if err != nil {
@@ -277,7 +277,7 @@ func (m *multichoice) answerFromDefault(ctx context.Context) error {
 		}
 		m.loading = false
 		if len(m.Items) == 0 {
-			return errs.ErrEmptyLazyResult
+			return errs.ErrSkip
 		}
 	}
 	picked, err := m.resolveTyped()

@@ -64,7 +64,7 @@ loop:
 		return -1, err
 	}
 	if len(items) == 0 {
-		return -1, errs.ErrEmptyLazyResult
+		return -1, errs.ErrSkip
 	}
 	d.Items = items
 	i, err := d.resolveAutomatic(items)
@@ -228,7 +228,7 @@ func (d *dropdown) finishLazyItems(tio *term.IO, frame *bytes.Buffer, space int)
 		if clearErr != nil {
 			return -1, false, errors.Join(io.EOF, clearErr)
 		}
-		return -1, false, errs.ErrEmptyLazyResult
+		return -1, false, errs.ErrSkip
 	}
 	err := d.validateLazySeed()
 	if err != nil {

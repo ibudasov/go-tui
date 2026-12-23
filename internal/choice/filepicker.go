@@ -137,7 +137,7 @@ func (f *filePicker) nextDropdown(ctx context.Context, o []option.Opt) (*dropdow
 	f.adopt(d)
 	for _, one := range o {
 		err := one(d)
-		if err != nil && !errors.Is(err, errs.ErrWrongWidget) {
+		if err != nil && !errors.Is(err, errs.ErrBug) {
 			return nil, err
 		}
 	}

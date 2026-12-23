@@ -261,7 +261,7 @@ func TestTableRejectsOptionsOfOtherWidgets(t *testing.T) {
 	assert.Contains(t, err.Error(), "need option.AnswerHider, got *table.table")
 
 	err = TableAuto(&bytes.Buffer{}, data, option.WithDefault("a"))
-	assert.ErrorIs(t, err, errs.ErrWrongWidget)
+	assert.ErrorIs(t, err, errs.ErrBug)
 }
 
 func TestTableIterHandlesIteratorError(t *testing.T) {

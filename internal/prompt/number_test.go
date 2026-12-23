@@ -205,7 +205,7 @@ func TestNumberOptions(t *testing.T) {
 	for _, o := range []option.Opt{WithNonEmpty(), WithValidation(func(context.Context, string) error { return nil }),
 		WithRegex(`[0-9]`, "one digit"), foreign} {
 		_, _, err = runNumber[int](t, "5\r", o)
-		assert.ErrorIs(t, err, errs.ErrWrongWidget)
+		assert.ErrorIs(t, err, errs.ErrBug)
 	}
 }
 
@@ -471,7 +471,7 @@ func TestThemedNumberKeepsOptionSet(t *testing.T) {
 	for _, o := range []option.Opt{foreign} {
 		n, _, restored := themedNumber[int](t, terst.ASCIITheme(), 30, 5, "1", "\r")
 		_, err := n.read(t.Context(), o)
-		assert.ErrorIs(t, err, errs.ErrWrongWidget)
+		assert.ErrorIs(t, err, errs.ErrBug)
 		assert.True(t, !*restored)
 	}
 }
