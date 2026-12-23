@@ -288,3 +288,16 @@ func TestThemedSpinnerLogsWithoutTerminal(t *testing.T) {
 		"level=INFO msg=working spinner=0 prefix=job status=running\n"+
 		"level=ERROR msg=lost spinner=0 prefix=job status=failed\n", logs.String())
 }
+
+func TestRemoteSpinnerDeduplicatesButAlwaysSendsFinal(t *testing.T) {
+	var values []string
+	s := newSpinners(t.Context())
+	defer s.ticker.Stop()
+	defer s.cancel(nil)
+	s.remote = func(value string) { values = append(values, value) }
+	assert.NoError(t, s.renderRemote(false))
+	assert.NoError(t, s.renderRemote(false))
+	assert.Equal(t, 1, len(values))
+	assert.NoError(t, s.renderRemote(true))
+	assert.Equal(t, 2, len(values))
+}

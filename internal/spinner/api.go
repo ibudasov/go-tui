@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/nfx/go-tui/internal/backend"
+	"github.com/nfx/go-tui/internal/color"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
+	"github.com/nfx/go-tui/internal/render"
 	"github.com/nfx/go-tui/internal/term"
 )
 
@@ -44,26 +47,50 @@ func NewSpinners(ctx context.Context, opt ...option.Opt) (*Spinners, error) {
 		return nil, err
 	}
 	// output only: no lease, so no probe
-	look := term.Default.BindTheme(ctx, s.theme, s.out, nil)
+	binding := backend.FromContext(ctx)
+	var look render.Binding
+	if binding != nil {
+		look = s.theme.Bind(color.ProfilePlain, color.Background{})
+	} else {
+		look = term.Default.BindTheme(ctx, s.theme, s.out, nil)
+	}
 	s.rows, err = bindSpinnerSlots(s.theme.Templates.Spinner, look.Funcs)
 	if err != nil {
 		return nil, err
 	}
-	s.io, err = s.makeTermIO(s.in, s.out)
+	err = s.configurePresentation(ctx, binding)
 	if err != nil {
-		if !errors.Is(err, errs.ErrNoTTY) {
-			return nil, err
-		}
-		s.io = nil
-		s.ticker.Stop()
-		s.ticks = nil // stage changes need no animation ticks
-	} else if err = s.io.RestoreMode(); err != nil {
-		return nil, fmt.Errorf("restore: %w", err)
+		return nil, err
 	}
 	s.emit(spinnerGroupInit{})
 	started = true
 	go s.start(s.ctx) //nolint:contextcheck // s.ctx derives from ctx and is canceled by Close
 	return s, nil
+}
+
+// configurePresentation selects terminal rendering or logged batch updates.
+func (s *Spinners) configurePresentation(ctx context.Context, binding *backend.Binding) error {
+	if binding != nil {
+		remoteCtx, cancel := context.WithCancel(ctx)
+		s.remote = binding.Backend.Writer(remoteCtx)
+		s.remoteCancel = cancel
+		return nil
+	}
+	io, err := s.makeTermIO(s.in, s.out)
+	if errors.Is(err, errs.ErrNoTTY) {
+		s.io = nil
+		s.ticker.Stop()
+		s.ticks = nil // stage changes need no animation ticks
+		return nil
+	} else if err != nil {
+		return err
+	}
+	s.io = io
+	err = s.io.RestoreMode()
+	if err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	return nil
 }
 
 // WithPrefixf sets the label of a spinner added with [Spinners.Add]. The label is

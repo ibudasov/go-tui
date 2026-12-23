@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/nfx/go-tui/internal/ansi"
+	"github.com/nfx/go-tui/internal/backend"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/render"
 	"github.com/nfx/go-tui/internal/term"
@@ -25,9 +27,13 @@ type Spinners struct {
 	in  io.Reader
 	out io.Writer
 	// cancel ends the group; a render failure is its cause.
-	cancel  context.CancelCauseFunc
-	io      *term.IO
-	stopped chan struct{}
+	cancel       context.CancelCauseFunc
+	io           *term.IO
+	remote       func(string)
+	remoteCancel context.CancelFunc
+	remoteLast   string
+	remoteSent   bool
+	stopped      chan struct{}
 
 	creates chan createSpinner
 	updates chan updateOffset
@@ -50,20 +56,21 @@ type Spinners struct {
 	rows spinnerSlots
 }
 
-// newSpinners initializes spinner updates without taking ownership of terminal mode.
+// newSpinners captures the workflow theme and starts its animation ticker.
 func newSpinners(ctx context.Context) *Spinners {
+	binding := backend.FromContext(ctx)
+	compiled := term.Default.CurrentTheme()
+	if binding != nil {
+		compiled = binding.Theme
+	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	theme := term.Default.CurrentTheme()
-	ticker := time.NewTicker(theme.Source.Spinner.Interval)
-	in, out := term.DefaultStreams(ctx)
-	return &Spinners{
+	ticker := time.NewTicker(compiled.Source.Spinner.Interval)
+	s := &Spinners{
 		ctx:        ctx,
-		in:         in,
-		out:        out,
 		ticker:     ticker,
 		ticks:      ticker.C,
 		cancel:     cancel,
-		theme:      theme,
+		theme:      compiled,
 		stopped:    make(chan struct{}),
 		makeTermIO: term.MakeOutputIO,
 		now:        time.Now,
@@ -72,6 +79,10 @@ func newSpinners(ctx context.Context) *Spinners {
 		updates:    make(chan updateOffset),
 		stops:      make(chan int),
 	}
+	if binding == nil {
+		s.in, s.out = term.DefaultStreams(ctx)
+	}
+	return s
 }
 
 func (s *Spinners) Close() {
@@ -195,10 +206,15 @@ func (s *Spinners) start(ctx context.Context) {
 			s.stopSpinner(offset)
 		case <-s.ticks:
 			s.drainQueues()
-			prevActive, err = s.redraw(prevActive)
+			if s.remote == nil {
+				prevActive, err = s.redraw(prevActive)
+			}
 		case <-onResize:
 			s.drainQueues()
 			prevActive, err = s.redraw(prevActive)
+		}
+		if s.remote != nil {
+			err = s.renderRemote(false)
 		}
 		if err != nil {
 			s.cancel(fmt.Errorf("spinners: %w", err))
@@ -220,7 +236,40 @@ func (s *Spinners) shutdown(drawn int) {
 		spinner.cancel()
 		s.markDone(offset, now)
 	}
+	for offset := range s.state {
+		if s.state[offset] != nil {
+			s.prune(offset)
+		}
+	}
 	s.stop(drawn)
+	if s.remote != nil {
+		err := s.renderRemote(true)
+		if err != nil {
+			slog.Debug("render final spinner", "err", err)
+		}
+		if s.remoteCancel != nil {
+			s.remoteCancel()
+		}
+	}
+}
+
+// renderRemote replaces the group's text region with its current tree.
+func (s *Spinners) renderRemote(final bool) error {
+	var lines []string
+	for _, item := range s.display(72) {
+		line, err := s.row(s.state[item.offset], item.tree, 72, s.now())
+		if err != nil {
+			return err
+		}
+		lines = append(lines, backend.PlainText(line.String()))
+	}
+	text := strings.Join(lines, "\n")
+	if final || !s.remoteSent || s.remoteLast != text {
+		s.remote(text)
+		s.remoteLast = text
+		s.remoteSent = true
+	}
+	return nil
 }
 
 // drainQueues ensures we apply pending spinner mutations before rendering a frame.
@@ -537,10 +586,14 @@ func (s *Spinners) row(spinner *spinnerState, tree string, cols int, now time.Ti
 	default:
 		spinner.next()
 	}
+	message := s.oneLine(spinner.Message)
+	if s.remote != nil && spinner.Failed {
+		message = "Failed"
+	}
 	row, err := slot.Render(spinnerView{
 		Frame:   spinner.frames[spinner.tick],
 		Prefix:  s.oneLine(spinner.Prefix),
-		Message: s.oneLine(spinner.Message),
+		Message: message,
 		State:   state,
 		Elapsed: spinner.elapsedAt(now),
 		Depth:   spinner.depth,
