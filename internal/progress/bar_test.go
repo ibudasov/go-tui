@@ -262,9 +262,6 @@ func (*captureTextBackend) Theme() theme.Theme {
 func (*captureTextBackend) Multichoice(context.Context, backend.Multichoice) ([]int, error) {
 	return nil, errs.ErrUnsupportedPlatform
 }
-func (*captureTextBackend) Table(context.Context, backend.Table) error {
-	return errs.ErrUnsupportedPlatform
-}
 
 func (b *captureTextBackend) Writer(context.Context) func(string) {
 	return func(value string) {

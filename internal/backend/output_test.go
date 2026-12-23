@@ -28,7 +28,6 @@ func (*displayAdapter) Reader(context.Context, Input, func(context.Context, Answ
 func (*displayAdapter) Multichoice(context.Context, Multichoice) ([]int, error) {
 	return nil, nil
 }
-func (*displayAdapter) Table(context.Context, Table) error { return nil }
 
 func TestBindingInheritsAndReplacesAdapter(t *testing.T) {
 	first := &displayAdapter{style: theme.New()}

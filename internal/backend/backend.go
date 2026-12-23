@@ -26,7 +26,6 @@ type Backend interface {
 	Writer(ctx context.Context) func(string)
 	Dropdown(ctx context.Context, req Dropdown) (int, error)
 	Multichoice(ctx context.Context, req Multichoice) ([]int, error)
-	Table(ctx context.Context, table Table) error
 	Reader(ctx context.Context, req Input, accept func(context.Context, Answer) bool) error
 }
 
@@ -63,12 +62,6 @@ type Input struct {
 type Answer struct {
 	Text       string
 	UseDefault bool
-}
-
-// Table contains logical cells, before terminal wrapping or padding.
-type Table struct {
-	Headers []string
-	Rows    [][]string
 }
 
 type bindingKey struct{}
