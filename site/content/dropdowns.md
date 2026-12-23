@@ -26,7 +26,23 @@ Selects from a map and returns both key and value. The map is sorted by key stri
 ## DropdownLazy
 
 Streams items progressively via `iter.Seq2`. Use this for large or slow data sources.
+A bound prompt backend receives up to 10,000 choices after the finite source finishes;
+larger sources return `ErrBug`.
+On a terminal, choices appear as they arrive and can be selected early. The
+source must stop when its yield function returns `false`. For blocking work
+between yields, capture a per-prompt context and cancel it after the call returns:
 
+```go
+promptCtx, cancel := context.WithCancel(ctx)
+defer cancel()
+source := func(yield func(Item, error) bool) {
+    for item, err := range fetchItems(promptCtx) {
+        if !yield(item, err) { return }
+    }
+}
+selected, err := tui.DropdownLazy(promptCtx, "Item", source)
+cancel()
+```
 {{< recorded name="choice/dropdown-lazy" title="Items appearing progressively in a lazy dropdown" >}}
 
 A slow producer keeps the prompt usable while items arrive:
@@ -126,7 +142,7 @@ producer error is not hidden; an empty sequence is [`ErrSkip`](options.md#common
 
 [`Confirm`](#confirm) keeps its `bool` result and cannot show errors: [`WithDefault(true)`](options.md#defaults-without-a-terminal) or
 `"Yes"` returns true, [`WithDefault(false)`](#withdefault) or `"No"` false, and no default, an
-invalid default or any error returns false. Call [`Dropdown`](#dropdown) with `"Yes"` and
+invalid default, cancellation, timeout or backend delivery error returns false. Call [`Dropdown`](#dropdown) with `"Yes"` and
 `"No"` to see [`ErrNoTTY`](options.md#common-errors).
 
 ## WithOneReturn
@@ -141,7 +157,8 @@ city, err := tui.Dropdown(ctx, "City", []string{"Amsterdam"},
 
 ## WithHideAnswer
 
-Hides the final answer line after selection.
+Suppresses go-tui's final answer echo after selection. For a remote prompt, this
+cannot hide a message the user already sent in the conversation.
 
 ```go
 city, err := tui.Dropdown(ctx, "City", cities,

@@ -241,6 +241,7 @@ use.
 | Field | Controls |
 | --- | --- |
 | `theme.Symbols.Spinner`, `theme.Spinner.Interval` | the frames and step of new spinner groups |
+| `theme.Progress.Interval` | how often progress is rendered |
 | `theme.Progress.Compact` | keeps the metrics on the row of the bar instead of a hint row below it (the default) |
 | `theme.Progress.MinBarWidth`, `MaxBarWidth` | how the bar shares its row with the label and metrics |
 | `theme.Table.ColumnGap`, `MinColumnWidth` | table and facts layout |

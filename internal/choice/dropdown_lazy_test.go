@@ -14,6 +14,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/nfx/go-tui/internal/backend"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/tcommon"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/nfx/go-tui/internal/assert"
 	"github.com/nfx/go-tui/terst"
+	"github.com/nfx/go-tui/theme"
 )
 
 func TestDropdownLazyClearsOnlyRenderedArea(t *testing.T) {
@@ -642,4 +644,59 @@ func TestDropdownLazyOtherAfterEmptyExhaustion(t *testing.T) {
 	if err := terst.Recv(t, result); !errors.Is(err, errs.ErrUseOther) {
 		t.Fatal(err)
 	}
+}
+
+// dropdownBackend records dropdown calls and answers with the first choice.
+type dropdownBackend struct {
+	calls int
+}
+
+func (*dropdownBackend) Theme() theme.Theme { return theme.New() }
+
+func (*dropdownBackend) Writer(context.Context) func(string) { return func(string) {} }
+
+func (b *dropdownBackend) Dropdown(context.Context, backend.Dropdown) (int, error) {
+	b.calls++
+	return 0, nil
+}
+
+func (*dropdownBackend) Multichoice(context.Context, backend.Multichoice) ([]int, error) {
+	return nil, errs.ErrUnsupportedPlatform
+}
+
+func (*dropdownBackend) Reader(context.Context, backend.Input, func(context.Context, backend.Answer) bool) error {
+	return errs.ErrUnsupportedPlatform
+}
+
+func TestDropdownLazyRemoteLimitIsBug(t *testing.T) {
+	impl := &dropdownBackend{}
+	ctx, err := backend.WithBackend(t.Context(), impl)
+	assert.NoError(t, err)
+	source := func(yield func(int, error) bool) {
+		for i := range 10001 {
+			if !yield(i, nil) {
+				return
+			}
+		}
+	}
+	_, err = DropdownLazy[int](ctx, "big", source)
+	assert.ErrorIs(t, err, errs.ErrBug)
+	assert.Equal(t, 0, impl.calls)
+}
+
+func TestDropdownLazyRemoteAtLimitSelectsFirst(t *testing.T) {
+	impl := &dropdownBackend{}
+	ctx, err := backend.WithBackend(t.Context(), impl)
+	assert.NoError(t, err)
+	source := func(yield func(int, error) bool) {
+		for i := range 10000 {
+			if !yield(i, nil) {
+				return
+			}
+		}
+	}
+	value, err := DropdownLazy[int](ctx, "big", source)
+	assert.NoError(t, err)
+	assert.Equal(t, 0, value)
+	assert.Equal(t, 1, impl.calls)
 }

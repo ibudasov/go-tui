@@ -10,6 +10,7 @@ import (
 	"iter"
 	"text/template"
 
+	"github.com/nfx/go-tui/internal/backend"
 	"github.com/nfx/go-tui/internal/choice"
 	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
@@ -22,6 +23,43 @@ import (
 	"github.com/nfx/go-tui/internal/term"
 	"github.com/nfx/go-tui/theme"
 )
+
+// Backend serves prompts and replaceable text for a remote interaction surface.
+// Implementations own presentation, delivery, and answer correlation. Reader
+// must call its acceptance function serially, stop after acceptance, and finish
+// all calls before returning. Writer returns a non-nil, nonblocking replacement
+// function; widgets call it once more before canceling the region context.
+// Unsupported operations may return ErrUnsupportedPlatform.
+//
+// Experimental: this API may change in the future.
+type Backend = backend.Backend
+
+// MultichoicePrompt is the transport-neutral description of a multichoice prompt.
+//
+// Experimental: this API may change in the future.
+type MultichoicePrompt = backend.Multichoice
+
+// ChoicePrompt is the transport-neutral description of a choice prompt.
+//
+// Experimental: this API may change in the future.
+type ChoicePrompt = backend.Dropdown
+
+// TextPrompt is the transport-neutral description of a text prompt.
+//
+// Experimental: this API may change in the future.
+type TextPrompt = backend.Input
+
+// TextAnswer is one submitted text value or an explicit default selection.
+//
+// Experimental: this API may change in the future.
+type TextAnswer = backend.Answer
+
+// WithBackend validates and binds a backend and its theme to a workflow.
+//
+// Experimental: this API may change in the future.
+func WithBackend(ctx context.Context, impl Backend) (context.Context, error) {
+	return backend.WithBackend(ctx, impl)
+}
 
 var (
 	ErrBug                 = errs.ErrBug
@@ -107,6 +145,8 @@ func WithFn(name string, fn any) {
 // only when exactly one item matches d as a prefix. Multichoice checks a unique
 // word-prefix match once and still requires Enter. Lazy choices resolve the
 // default after successful exhaustion. [Confirm] takes a bool or "Yes"/"No".
+// WithDefault uses an exact typed match or, for strings, a unique label prefix.
+// An ambiguous prefix is shown without suggesting a selection.
 func WithDefault(d any) option.Opt { return option.WithDefault(d) }
 
 // WithNonEmpty rejects confirmed input containing only whitespace or no characters.
@@ -180,6 +220,11 @@ func Dropdown[T any](ctx context.Context, label string, items []T, opts ...optio
 	return choice.Dropdown[T](ctx, label, items, opts...)
 }
 
+// DropdownLazy presents results as its iterator yields them on a terminal.
+// A bound backend receives up to 10,000 choices after the finite source finishes.
+// Larger sources return [ErrBug]. The source
+// must stop when yield returns false; blocking work should observe a caller-owned
+// per-prompt context, canceled when this call returns.
 func DropdownLazy[V any](ctx context.Context, label string, itemFn iter.Seq2[V, error], o ...option.Opt) (V, error) {
 	return choice.DropdownLazy[V](ctx, label, itemFn, o...)
 }
