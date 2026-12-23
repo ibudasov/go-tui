@@ -121,17 +121,26 @@ func (i *input) clear(io *term.IO) error {
 	return errors.Join(errs...)
 }
 
-// insertAtCursor returns a change that inserts text at the cursor,
-// which counts runes rather than bytes, and moves the cursor after it.
-func (p *input) insertAtCursor(text string) inputChanged {
+// insertAtCursor inserts text at the cursor, which counts runes rather than
+// bytes, and moves the cursor after it.
+func (p *input) insertAtCursor(text string) {
 	runes := []rune(p.typed)
 	inserted := []rune(text)
 	cursor := min(p.cursor, len(runes))
 	next := cursor + len(inserted)
-	return inputChanged{
-		Text:   string(runes[:cursor]) + string(inserted) + string(runes[cursor:]),
-		Cursor: &next,
+	p.setText(string(runes[:cursor])+string(inserted)+string(runes[cursor:]), &next)
+}
+
+// deleteBeforeCursor removes the cluster before the cursor, if there is one.
+func (p *input) deleteBeforeCursor() {
+	runes := []rune(p.typed)
+	cursor := min(p.cursor, len(runes))
+	if cursor > 0 {
+		from := p.prevBoundary(cursor)
+		runes = append(runes[:from], runes[cursor:]...)
+		cursor = from
 	}
+	p.setText(string(runes), &cursor)
 }
 
 // pressLeft moves the cursor to the preceding cluster boundary.
@@ -149,5 +158,5 @@ func (p *input) pressRight() {
 }
 
 func (p *input) pressAny(key rune) {
-	p.applyInputChanged(p.insertAtCursor(string(key)))
+	p.insertAtCursor(string(key))
 }

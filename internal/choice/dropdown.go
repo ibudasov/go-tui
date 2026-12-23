@@ -94,8 +94,6 @@ type dropdown struct {
 
 	// TODO: special case for testing?..
 	makeTermIO func(in io.Reader, out io.Writer) (*term.IO, error)
-	eventSink  func(dropdownOutputEvent)
-	input      <-chan dropdownInputEvent
 }
 
 // pick runs a configured dropdown over items and shows the answer.
@@ -417,61 +415,6 @@ func (d *dropdown) SetDefault(v any) {
 
 func (d *dropdown) height() int {
 	return d.rows
-}
-
-// snapshotState captures dropdown state so key handlers can emit semantic diffs.
-func (d *dropdown) snapshotState() dropdownState {
-	// ranking may reorder relevant, while Diff needs numerically sorted indexes
-	relevant := append([]int(nil), d.relevant...)
-	slices.Sort(relevant)
-	return dropdownState{
-		prefix:   string(d.typed),
-		relevant: relevant,
-	}
-}
-
-// emitStateChanges publishes filter changes after a state transition.
-func (d *dropdown) emitStateChanges(prev dropdownState) {
-	curr := d.snapshotState()
-	if curr.Equal(prev) {
-		return
-	}
-	added, removed := curr.Diff(prev)
-	d.emit(dropdownFilterChanged{
-		Prefix:   curr.prefix,
-		Matching: len(curr.relevant),
-		Added:    added,
-		Removed:  removed,
-	})
-}
-
-// emit sends a typed dropdown output event to the optional sink.
-func (d *dropdown) emit(ev dropdownOutputEvent) {
-	if d.eventSink == nil {
-		return
-	}
-	d.eventSink(ev)
-}
-
-// decodeInputEvent maps terminal keys into semantic dropdown input actions.
-func (d *dropdown) decodeInputEvent(key rune) dropdownInputEvent {
-	switch key {
-	case term.KeyEnter:
-		i := -1
-		pos := d.offset + d.selected
-		if pos >= 0 && pos < len(d.relevant) {
-			i = d.relevant[pos]
-		}
-		return dropdownInputConfirmed{Index: i}
-	case 0x7f: // backspace
-		next := []rune(string(d.typed))
-		if len(next) > 0 {
-			next = next[:len(next)-1]
-		}
-		return dropdownFilteredWith{Prefix: string(next)}
-	default:
-		return dropdownFilteredWith{Prefix: string(d.typed) + string(key)}
-	}
 }
 
 // run returns the position of the chosen item in d.relevant, not its original index.

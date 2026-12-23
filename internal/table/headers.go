@@ -27,7 +27,6 @@ func (t *table) headers() error {
 		lookup[f.name] = f
 	}
 	t.columns = make([]tableColumn, len(headers))
-	columns := make([]tableColumnInfo, len(headers))
 	bold := make([]ansi.Text, len(headers))
 	for i := range headers {
 		meta, ok := lookup[headers[i]]
@@ -40,10 +39,6 @@ func (t *table) headers() error {
 			}
 		}
 		t.columns[i].meta = meta
-		columns[i] = tableColumnInfo{
-			Header: meta.header,
-			Kind:   meta.kind.String(),
-		}
 		if !t.headerRow() {
 			continue
 		}
@@ -55,11 +50,7 @@ func (t *table) headers() error {
 	if !t.headerRow() {
 		return nil
 	}
-	if t.eventSink != nil {
-		t.emit(tableBegin{Columns: columns})
-	} else {
-		t.addRow(bold)
-	}
+	t.addRow(bold)
 
 	return nil
 }
@@ -67,14 +58,9 @@ func (t *table) headers() error {
 // autoHeaders emits headers directly from reflected metadata in auto-template mode.
 func (t *table) autoHeaders() error {
 	t.columns = make([]tableColumn, len(t.metadata))
-	columns := make([]tableColumnInfo, len(t.metadata))
 	headers := make([]ansi.Text, len(t.metadata))
 	for i, meta := range t.metadata {
 		t.columns[i].meta = meta
-		columns[i] = tableColumnInfo{
-			Header: meta.header,
-			Kind:   meta.kind.String(),
-		}
 		if !t.headerRow() {
 			continue
 		}
@@ -85,10 +71,6 @@ func (t *table) autoHeaders() error {
 		}
 	}
 	if !t.headerRow() {
-		return nil
-	}
-	if t.eventSink != nil {
-		t.emit(tableBegin{Columns: columns})
 		return nil
 	}
 	t.addRow(headers)

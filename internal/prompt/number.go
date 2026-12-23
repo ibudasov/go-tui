@@ -332,7 +332,7 @@ func (n *number[T]) commit(text, next string, up bool, where func() int) error {
 		}
 	}
 	at := where()
-	n.prompt.applyInputChanged(inputChanged{Text: next, Cursor: &at})
+	n.prompt.setText(next, &at)
 	return nil
 }
 

@@ -87,40 +87,16 @@ func TestInputPressKeyPaste(t *testing.T) {
 	}
 }
 
-func TestInputPressKeyDoesNotEmitLowLevelOutputEvents(t *testing.T) {
-	i := &input{
-		Label:  "Label",
-		typed:  "a",
-		cursor: 1,
-	}
-	var events []inputOutgoing
-	i.eventSink = func(ev inputOutgoing) {
-		events = append(events, ev)
-	}
-	tio := &term.IO{In: bytes.NewBuffer([]byte{'b'})}
-	_, err := i.pressKey(tio)
-	assert.NoError(t, err)
-	assert.Equal(t, 0, len(events))
-}
-
-func TestInputPressKeyEnterEmitsCompletedEvent(t *testing.T) {
+func TestInputPressKeyEnterReturnsText(t *testing.T) {
 	i := &input{
 		Label:  "Label",
 		typed:  "done",
 		cursor: 4,
 	}
-	var events []inputOutgoing
-	i.eventSink = func(ev inputOutgoing) {
-		events = append(events, ev)
-	}
 	tio := &term.IO{In: bytes.NewBuffer([]byte{term.KeyEnter})}
 	out, err := i.pressKey(tio)
 	assert.NoError(t, err)
 	assert.Equal(t, "done", out)
-	assert.Equal(t, 1, len(events))
-	completed, ok := events[0].(inputComplete)
-	assert.True(t, ok)
-	assert.Equal(t, "done", completed.Value)
 }
 
 func TestInputPressKeyEnterWithNonEmptyRejectsEmpty(t *testing.T) {
@@ -209,7 +185,7 @@ func TestInputCursorMovesByCluster(t *testing.T) {
 
 // pressBackspace applies a backspace the way a key event does.
 func pressBackspace(i *input) {
-	i.applyInputEvent(i.decodeInputEvent(0x7f))
+	i.deleteBeforeCursor()
 }
 
 func TestInputBackspaceByCluster(t *testing.T) {

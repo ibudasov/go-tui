@@ -44,7 +44,6 @@ type Spinners struct {
 
 	state      []*spinnerState
 	makeTermIO func(io.Reader, io.Writer) (*term.IO, error)
-	eventSink  func(spinnerEvent)
 	// now is the clock of the elapsed timers; tests replace it.
 	now func() time.Time
 	// elapsed is the default of the spinners added to the group.
@@ -173,13 +172,6 @@ func (s *Spinners) release(reply <-chan createResult) {
 
 // err is why the group ended: a render failure, or the cancellation.
 func (s *Spinners) err() error { return context.Cause(s.ctx) }
-
-func (s *Spinners) emit(ev spinnerEvent) {
-	if s.eventSink == nil {
-		return
-	}
-	s.eventSink(ev)
-}
 
 // start is the group loop. A failed redraw ends the group with the error as
 // the cause, which [Spinners.Add] and [Spinner.Close] then return.
@@ -330,10 +322,6 @@ func (s *Spinners) updateSpinner(update updateOffset) {
 		s.state[update.offset].freeze(now)
 		s.state[update.offset].Message = ansi.Text(update.message)
 		s.logStage(slog.LevelError, update.message, update.offset, "failed")
-		s.emit(spinnerFailed{
-			Index: update.offset,
-			Error: update.message,
-		})
 		// the failure stays with this spinner, but its children are over
 		s.stopSubtree(update.offset, now, false)
 		s.prune(update.offset)
@@ -343,10 +331,6 @@ func (s *Spinners) updateSpinner(update updateOffset) {
 		s.logStage(slog.LevelInfo, update.message, update.offset, "running")
 	}
 	s.state[update.offset].Message = ansi.Text(update.message)
-	s.emit(spinnerUpdated{
-		Index:   update.offset,
-		Message: update.message,
-	})
 }
 
 // concurrent client for [Spinners.stopSpinner].
@@ -420,7 +404,6 @@ func (s *Spinners) prune(root int) {
 			continue
 		}
 		s.state[offset] = nil
-		s.emit(spinnerRemoved{Index: offset})
 	}
 }
 
@@ -635,7 +618,6 @@ func (*Spinners) oneLine(t ansi.Text) string {
 
 // stop clears the drawn rows of the last frame and releases the terminal.
 func (s *Spinners) stop(drawn int) {
-	s.emit(spinnerGroupClosed{})
 	s.clearOnStop(drawn)
 	s.restoreOnStop()
 	s.ticker.Stop()
@@ -710,11 +692,6 @@ func (s *Spinners) newSpinner(ns createSpinner) {
 		started: s.now(),
 	})
 	s.logStage(slog.LevelInfo, "spinner started", offset, "started")
-	s.emit(spinnerAdded{
-		Name:   ns.prefix,
-		Index:  offset,
-		Parent: ns.parent,
-	})
 	s.respond(ns, createResult{offset: offset})
 }
 

@@ -83,17 +83,3 @@ func (p *progressState) rollingRate() float64 {
 	}
 	return sum / float64(len(p.rollingRates))
 }
-
-func (p *progressState) metricsSnapshot() progressUpdate {
-	rate := p.rollingRate()
-	remaining := int64(-1) // estimate unavailable until a rate is known
-	if rate > 0 {
-		remaining = int64(p.remainingSeconds(rate).Seconds())
-	}
-	return progressUpdate{
-		Complete:  p.completion(),
-		Rate:      rate,
-		Remaining: remaining,
-		Elapsed:   int64(p.elapsed.Seconds()),
-	}
-}

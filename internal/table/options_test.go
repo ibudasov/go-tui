@@ -184,73 +184,57 @@ func TestWithSortByColumnTypes(t *testing.T) {
 
 func TestWithColumnTypeFormat(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.05873242}}
-	events := collectEvents(t, "", data, WithColumnTypeFormat(func(v float64) string {
+	cells := collectCells(t, "", data, WithColumnTypeFormat(func(v float64) string {
 		return fmt.Sprintf("rate=%.4f", v)
 	}))
-	row := mustTableRow(t, events[1])
-	assert.Equal(t, "rate=0.0587", strings.TrimSpace(row.Cells[1]))
+	row := cells[1]
+	assert.Equal(t, "rate=0.0587", strings.TrimSpace(row[1]))
 }
 
 func TestWithColumnNameFormatWinsOverType(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.05873242}}
-	events := collectEvents(t, "", data,
+	cells := collectCells(t, "", data,
 		WithColumnTypeFormat(func(v float64) string { return "TYPE" }),
 		WithColumnFormat("Rate", func(v float64) string { return "NAME" }),
 	)
-	row := mustTableRow(t, events[1])
-	assert.Equal(t, "NAME", strings.TrimSpace(row.Cells[1]))
+	row := cells[1]
+	assert.Equal(t, "NAME", strings.TrimSpace(row[1]))
 }
 
 func TestWithColumnTemplateWinsOverNameAndType(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.05873242}}
-	events := collectEvents(t, "", data,
+	cells := collectCells(t, "", data,
 		WithColumnTypeFormat(func(v float64) string { return "TYPE" }),
 		WithColumnFormat("Rate", func(v float64) string { return "NAME" }),
 		WithColumnTemplate("Rate", `{{printf "TMPL(%.1f)" .Rate}}`),
 	)
-	row := mustTableRow(t, events[1])
-	assert.Equal(t, "TMPL(0.1)", strings.TrimSpace(row.Cells[1]))
+	row := cells[1]
+	assert.Equal(t, "TMPL(0.1)", strings.TrimSpace(row[1]))
 }
 
 func TestWithIncludeColumns(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.1, Amount: 2}}
-	events := collectEvents(t, "", data, WithIncludeColumns("Name", "Amount"))
-	begin, ok := events[0].(tableBegin)
-	assert.True(t, ok)
-	assert.Equal(t, []tableColumnInfo{
-		{Header: "NAME", Kind: "string"},
-		{Header: "AMOUNT", Kind: "int"},
-	}, begin.Columns)
-	row, ok := events[1].(tableRow)
-	assert.True(t, ok)
-	assert.Equal(t, 2, len(row.Cells))
-	assert.Equal(t, "A", strings.TrimSpace(row.Cells[0]))
-	assert.Equal(t, "2", strings.TrimSpace(row.Cells[1]))
+	cells := collectCells(t, "", data, WithIncludeColumns("Name", "Amount"))
+	assert.Equal(t, []string{"NAME", "AMOUNT"}, headerTexts(cells[0]))
+	row := cells[1]
+	assert.Equal(t, 2, len(row))
+	assert.Equal(t, "A", strings.TrimSpace(row[0]))
+	assert.Equal(t, "2", strings.TrimSpace(row[1]))
 }
 
 func TestWithSkipColumns(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.1, Amount: 2}}
-	events := collectEvents(t, "", data, WithSkipColumns("Rate"))
-	begin, ok := events[0].(tableBegin)
-	assert.True(t, ok)
-	assert.Equal(t, []tableColumnInfo{
-		{Header: "NAME", Kind: "string"},
-		{Header: "AMOUNT", Kind: "int"},
-	}, begin.Columns)
+	cells := collectCells(t, "", data, WithSkipColumns("Rate"))
+	assert.Equal(t, []string{"NAME", "AMOUNT"}, headerTexts(cells[0]))
 }
 
 func TestWithIncludeAndSkipColumns(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.1, Amount: 2}}
-	events := collectEvents(t, "", data,
+	cells := collectCells(t, "", data,
 		WithIncludeColumns("Name", "Rate"),
 		WithSkipColumns("Amount"),
 	)
-	begin, ok := events[0].(tableBegin)
-	assert.True(t, ok)
-	assert.Equal(t, []tableColumnInfo{
-		{Header: "NAME", Kind: "string"},
-		{Header: "RATE", Kind: "float64"},
-	}, begin.Columns)
+	assert.Equal(t, []string{"NAME", "RATE"}, headerTexts(cells[0]))
 }
 
 func TestWithIncludeSkipConflict(t *testing.T) {
@@ -311,12 +295,12 @@ func TestWithFloat64AsPercent(t *testing.T) {
 		{Name: "D", Rate: 0.049199},
 		{Name: "E", Rate: 0.01},
 	}
-	events := collectEvents(t, "", data, WithFloat64AsPercent())
-	assert.Equal(t, "5.87%", strings.TrimSpace(mustTableRow(t, events[1]).Cells[1]))
-	assert.Equal(t, "-99%", strings.TrimSpace(mustTableRow(t, events[2]).Cells[1]))
-	assert.Equal(t, "0%", strings.TrimSpace(mustTableRow(t, events[3]).Cells[1]))
-	assert.Equal(t, "4.91%", strings.TrimSpace(mustTableRow(t, events[4]).Cells[1]))
-	assert.Equal(t, "1%", strings.TrimSpace(mustTableRow(t, events[5]).Cells[1]))
+	cells := collectCells(t, "", data, WithFloat64AsPercent())
+	assert.Equal(t, "5.87%", strings.TrimSpace(cells[1][1]))
+	assert.Equal(t, "-99%", strings.TrimSpace(cells[2][1]))
+	assert.Equal(t, "0%", strings.TrimSpace(cells[3][1]))
+	assert.Equal(t, "4.91%", strings.TrimSpace(cells[4][1]))
+	assert.Equal(t, "1%", strings.TrimSpace(cells[5][1]))
 }
 
 func TestWithColumnGreenRedScaleTime(t *testing.T) {
@@ -332,12 +316,12 @@ func TestWithColumnGreenRedScaleTime(t *testing.T) {
 		{When: base.Add(1 * time.Hour)},
 		{When: base.Add(3 * time.Hour)},
 	}
-	events := collectEvents(t, "", data, WithColumnGreenRedScale("When"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assert.Contains(t, mustTableRow(t, events[2]).Cells[0], lv[4])
-	assert.Contains(t, mustTableRow(t, events[3]).Cells[0], lv[2])
-	assert.Contains(t, mustTableRow(t, events[4]).Cells[0], lv[1])
-	assert.Contains(t, mustTableRow(t, events[5]).Cells[0], lv[3])
+	cells := collectCells(t, "", data, WithColumnGreenRedScale("When"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assert.Contains(t, cells[2][0], lv[4])
+	assert.Contains(t, cells[3][0], lv[2])
+	assert.Contains(t, cells[4][0], lv[1])
+	assert.Contains(t, cells[5][0], lv[3])
 }
 
 func TestWithColumnGreenRedScaleDuration(t *testing.T) {
@@ -352,12 +336,12 @@ func TestWithColumnGreenRedScaleDuration(t *testing.T) {
 		{Elapsed: 1 * time.Second},
 		{Elapsed: 3 * time.Second},
 	}
-	events := collectEvents(t, "", data, WithColumnGreenRedScale("Elapsed"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assertScaledCellContains(t, mustTableRow(t, events[2]).Cells[0], lv[4], "4s")
-	assertScaledCellContains(t, mustTableRow(t, events[3]).Cells[0], lv[2], "2s")
-	assertScaledCellContains(t, mustTableRow(t, events[4]).Cells[0], lv[1], "1s")
-	assertScaledCellContains(t, mustTableRow(t, events[5]).Cells[0], lv[3], "3s")
+	cells := collectCells(t, "", data, WithColumnGreenRedScale("Elapsed"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assertScaledCellContains(t, cells[2][0], lv[4], "4s")
+	assertScaledCellContains(t, cells[3][0], lv[2], "2s")
+	assertScaledCellContains(t, cells[4][0], lv[1], "1s")
+	assertScaledCellContains(t, cells[5][0], lv[3], "3s")
 }
 
 func TestWithColumnRedGreenScaleNumeric(t *testing.T) {
@@ -371,11 +355,11 @@ func TestWithColumnRedGreenScaleNumeric(t *testing.T) {
 		{Value: 75},
 		{Value: 0},
 	}
-	events := collectEvents(t, "", data, WithColumnRedGreenScale("Value"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assertScaledCellContains(t, mustTableRow(t, events[2]).Cells[0], lv[0], "100")
-	assertScaledCellContains(t, mustTableRow(t, events[3]).Cells[0], lv[2], "75")
-	assertScaledCellContains(t, mustTableRow(t, events[4]).Cells[0], lv[4], "0")
+	cells := collectCells(t, "", data, WithColumnRedGreenScale("Value"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assertScaledCellContains(t, cells[2][0], lv[0], "100")
+	assertScaledCellContains(t, cells[3][0], lv[2], "75")
+	assertScaledCellContains(t, cells[4][0], lv[4], "0")
 }
 
 func TestWithColumnRedGreenScaleOutlierDoesNotSkewAllNegativesToGreen(t *testing.T) {
@@ -389,11 +373,11 @@ func TestWithColumnRedGreenScaleOutlierDoesNotSkewAllNegativesToGreen(t *testing
 		{Value: -20.60},
 		{Value: -0.30},
 	}
-	events := collectEvents(t, "", data, WithColumnRedGreenScale("Value"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assertScaledCellContains(t, mustTableRow(t, events[2]).Cells[0], lv[0], "0.70")
-	assertScaledCellContains(t, mustTableRow(t, events[3]).Cells[0], lv[4], "-20.60")
-	assertScaledCellContains(t, mustTableRow(t, events[4]).Cells[0], lv[3], "-0.30")
+	cells := collectCells(t, "", data, WithColumnRedGreenScale("Value"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assertScaledCellContains(t, cells[2][0], lv[0], "0.70")
+	assertScaledCellContains(t, cells[3][0], lv[4], "-20.60")
+	assertScaledCellContains(t, cells[4][0], lv[3], "-0.30")
 }
 
 func TestWithColumnGreenRedScaleFlatRangeHasNoColor(t *testing.T) {
@@ -406,10 +390,10 @@ func TestWithColumnGreenRedScaleFlatRangeHasNoColor(t *testing.T) {
 		{Value: 7},
 		{Value: 7},
 	}
-	events := collectEvents(t, "", data, WithColumnGreenRedScale("Value"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[2]).Cells[0])
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[3]).Cells[0])
+	cells := collectCells(t, "", data, WithColumnGreenRedScale("Value"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assertNoGreenRedScaleColor(t, lv, cells[2][0])
+	assertNoGreenRedScaleColor(t, lv, cells[3][0])
 }
 
 func TestWithColumnGreenRedScaleUnsupportedType(t *testing.T) {
@@ -427,9 +411,9 @@ func TestWithColumnGreenRedScaleIgnoredForExplicitTemplate(t *testing.T) {
 		Value float64
 	}
 	data := []row{{Value: 0}, {Value: 100}}
-	events := collectEvents(t, "{{.Value}}", data, WithColumnGreenRedScale("Value"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[2]).Cells[0])
+	cells := collectCells(t, "{{.Value}}", data, WithColumnGreenRedScale("Value"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assertNoGreenRedScaleColor(t, lv, cells[2][0])
 }
 
 func TestWithColumnRedGreenScaleIgnoredForExplicitTemplate(t *testing.T) {
@@ -438,9 +422,9 @@ func TestWithColumnRedGreenScaleIgnoredForExplicitTemplate(t *testing.T) {
 		Value float64
 	}
 	data := []row{{Value: 0}, {Value: 100}}
-	events := collectEvents(t, "{{.Value}}", data, WithColumnRedGreenScale("Value"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[2]).Cells[0])
+	cells := collectCells(t, "{{.Value}}", data, WithColumnRedGreenScale("Value"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assertNoGreenRedScaleColor(t, lv, cells[2][0])
 }
 
 func TestWithColumnGreenRedScaleTableIterStreaming(t *testing.T) {
@@ -454,11 +438,11 @@ func TestWithColumnGreenRedScaleTableIterStreaming(t *testing.T) {
 		{Value: 15},
 		{Value: 100},
 	}
-	events := collectIterEvents(t, "", data, WithColumnGreenRedScale("Value"))
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[0])
-	assertScaledCellContains(t, mustTableRow(t, events[2]).Cells[0], lv[4], "20")
-	assertScaledCellContains(t, mustTableRow(t, events[3]).Cells[0], lv[2], "15")
-	assertScaledCellContains(t, mustTableRow(t, events[4]).Cells[0], lv[4], "100")
+	cells := collectIterCells(t, "", data, WithColumnGreenRedScale("Value"))
+	assertNoGreenRedScaleColor(t, lv, cells[1][0])
+	assertScaledCellContains(t, cells[2][0], lv[4], "20")
+	assertScaledCellContains(t, cells[3][0], lv[2], "15")
+	assertScaledCellContains(t, cells[4][0], lv[4], "100")
 }
 
 func TestWithColumnGreenRedScalePreservesTypeFormatting(t *testing.T) {
@@ -467,19 +451,19 @@ func TestWithColumnGreenRedScalePreservesTypeFormatting(t *testing.T) {
 		{Name: "A", Rate: 0.05},
 		{Name: "B", Rate: 0.20},
 	}
-	events := collectEvents(t, "", data, WithFloat64AsPercent(), WithColumnGreenRedScale("Rate"))
-	assert.Equal(t, "5%", strings.TrimSpace(terst.StripSGR(mustTableRow(t, events[1]).Cells[1])))
-	assertScaledCellContains(t, mustTableRow(t, events[2]).Cells[1], lv[4], "20%")
+	cells := collectCells(t, "", data, WithFloat64AsPercent(), WithColumnGreenRedScale("Rate"))
+	assert.Equal(t, "5%", strings.TrimSpace(terst.StripSGR(cells[1][1])))
+	assertScaledCellContains(t, cells[2][1], lv[4], "20%")
 
-	events = collectEvents(t, "", data, WithColumnGreenRedScale("Rate"), WithFloat64AsPercent())
-	assert.Equal(t, "5%", strings.TrimSpace(terst.StripSGR(mustTableRow(t, events[1]).Cells[1])))
-	assertScaledCellContains(t, mustTableRow(t, events[2]).Cells[1], lv[4], "20%")
+	cells = collectCells(t, "", data, WithColumnGreenRedScale("Rate"), WithFloat64AsPercent())
+	assert.Equal(t, "5%", strings.TrimSpace(terst.StripSGR(cells[1][1])))
+	assertScaledCellContains(t, cells[2][1], lv[4], "20%")
 }
 
 func TestColumnOptionsIgnoredForExplicitTemplate(t *testing.T) {
 	data := []tableFormatRow{{Name: "A", Rate: 0.05873242}}
-	events := collectEvents(t, "{{.Name}}\t{{.Rate}}", data, WithFloat64AsPercent())
-	assert.Equal(t, "0.05873242", strings.TrimSpace(mustTableRow(t, events[1]).Cells[1]))
+	cells := collectCells(t, "{{.Name}}\t{{.Rate}}", data, WithFloat64AsPercent())
+	assert.Equal(t, "0.05873242", strings.TrimSpace(cells[1][1]))
 }
 
 func TestWithMaxWidthRejectsNonPositive(t *testing.T) {

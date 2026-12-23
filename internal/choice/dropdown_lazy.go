@@ -23,6 +23,11 @@ type lazyResult struct {
 	readNextKey bool
 }
 
+type itPair struct {
+	item any
+	err  error
+}
+
 // answerLazyFromDefault answers without a terminal. The producer starts only
 // when a default or the single-item shortcut can answer, and is then consumed
 // to the end, so that a later item cannot hide an ambiguity.
@@ -163,12 +168,6 @@ func (d *dropdown) nextLazyAction(
 		return lazyResult{index: i, done: i >= 0, needsRender: nextRender}, nil
 	case ev, ok := <-keys:
 		return d.nextLazyKeyResult(tio, frame, space, displayed, ev, ok)
-	case ev, ok := <-d.input:
-		i, nextRender, err := d.handleLazyInput(tio, frame, space, displayed, ev, ok)
-		if err != nil {
-			return lazyResult{}, err
-		}
-		return lazyResult{index: i, done: i >= 0, needsRender: nextRender}, nil
 	case <-d.Ctx.Done():
 		err := d.clearFrame(tio, frame, space)
 		if err != nil {
@@ -246,7 +245,6 @@ func (d *dropdown) finishLazyItems(tio *term.IO, frame *bytes.Buffer, space int)
 		}
 	}
 	if d.OneReturn && len(d.relevant) == 1 && !d.isOther(d.relevant[0]) {
-		d.emit(dropdownConfirmed{Selected: d.relevant[0]})
 		err := d.clearFrame(tio, frame, space)
 		if err != nil {
 			return -1, false, err
@@ -299,33 +297,6 @@ func (d *dropdown) handleLazyItem(
 			return -1, false, errors.Join(err, clearErr)
 		}
 		return -1, false, err
-	}
-	return -1, true, nil
-}
-
-// handleLazyInput updates the dropdown from a semantic input event.
-func (d *dropdown) handleLazyInput(
-	tio *term.IO,
-	frame *bytes.Buffer,
-	space int,
-	displayed int,
-	ev dropdownInputEvent,
-	ok bool,
-) (int, bool, error) {
-	if !ok {
-		err := d.clearFrame(tio, frame, space)
-		if err != nil {
-			return -1, false, errors.Join(io.EOF, err)
-		}
-		return -1, false, io.EOF
-	}
-	i := d.applyInputEvent(tio, ev, displayed, space)
-	if i >= 0 {
-		err := d.clearFrame(tio, frame, space)
-		if err != nil {
-			return -1, false, err
-		}
-		return i, false, nil
 	}
 	return -1, true, nil
 }

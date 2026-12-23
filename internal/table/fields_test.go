@@ -92,11 +92,11 @@ func TestTableFieldTabKeepsCellIdentity(t *testing.T) {
 	}
 	data := []item{{Name: "foo\tbar", ID: "123"}, {Name: "baz", ID: "456"}}
 	for _, tmpl := range []string{"", "{{.Name}}\t{{.ID}}"} {
-		events := collectEvents(t, tmpl, data)
-		first := mustTableRow(t, events[1]).Cells
+		cells := collectCells(t, tmpl, data)
+		first := cells[1]
 		assert.Equal(t, "foo bar", strings.TrimSpace(first[0]))
 		assert.Equal(t, "123", strings.TrimSpace(first[1]))
-		second := mustTableRow(t, events[2]).Cells
+		second := cells[2]
 		assert.Equal(t, "baz", strings.TrimSpace(second[0]))
 		assert.Equal(t, "456", strings.TrimSpace(second[1]))
 	}

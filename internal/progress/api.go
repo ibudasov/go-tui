@@ -194,10 +194,6 @@ func NewFileProgressReader(ctx context.Context, r io.Reader, label string, o ...
 	}
 	p.startedAt = p.now()
 	p.redrawAt = p.startedAt
-	p.emit(progressInit{
-		Label: p.label.String(),
-		Max:   p.maxNum,
-	})
 	started = true
 	go p.start(p.ctx) //nolint:contextcheck // p.ctx derives from ctx and is canceled by Close
 	return wrap, nil

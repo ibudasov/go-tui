@@ -59,8 +59,6 @@ type input struct {
 
 	// TODO: special case for testing?..
 	makeTermIO func(in io.Reader, out io.Writer) (*term.IO, error)
-	eventSink  func(inputOutgoing)
-	input      <-chan inputIncoming
 }
 
 // SetHideAnswer implements [option.AnswerHider].
@@ -267,43 +265,34 @@ func (i *input) showAnswer() error {
 	return nil
 }
 
-// run renders the prompt and stops its event goroutine before restoring the terminal.
+// run renders the prompt and stops its key reader before restoring the terminal.
 func (p *input) run(ctx context.Context) (string, error) {
 	io, err := p.makeTermIO(p.in, p.out)
 	if err != nil {
 		return "", err
 	}
 	defer io.Restore() //nolint:errcheck
-	// before the event reader starts, as it may probe the background
+	// before the key reader starts, as it may probe the background
 	err = p.bind(ctx, io)
 	if err != nil {
 		return "", err
 	}
 	frame := &bytes.Buffer{}
-	// Cancel the event goroutine on return; an outstanding wrapper read is
+	// Cancel the key reader on return; an outstanding wrapper read is
 	// retained for the next prompt on this input (see termIO.startRead).
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var keys <-chan term.KeyEvent
-	var permit chan<- struct{}
-	if p.input == nil {
-		permits := make(chan struct{}, 1)
-		permit = permits
-		// without a paste boundary, buffered bytes are keys typed together
-		io.SplitKeys = true
-		keys = io.ReadEvents(runCtx, permits)
-		defer func() {
-			cancel()
-			io.AwaitReader()
-		}()
-		// authorize the first read. Only a consumed key authorizes the next one,
-		// so neither a resize nor a confirmation lets the reader run ahead.
-		permit <- struct{}{}
-	}
-	p.emit(inputInit{
-		Label:    p.Label,
-		Password: p.Password,
-	})
+	permits := make(chan struct{}, 1)
+	// without a paste boundary, buffered bytes are keys typed together
+	io.SplitKeys = true
+	keys := io.ReadEvents(runCtx, permits)
+	defer func() {
+		cancel()
+		io.AwaitReader()
+	}()
+	// authorize the first read. Only a consumed key authorizes the next one,
+	// so neither a resize nor a confirmation lets the reader run ahead.
+	permits <- struct{}{}
 	for {
 		err = p.render(io, frame)
 		if err != nil {
@@ -316,15 +305,15 @@ func (p *input) run(ctx context.Context) (string, error) {
 		if done {
 			return p.typed, p.clear(io)
 		}
-		if consumed && permit != nil {
+		if consumed {
 			// the reader took the previous permit before sending the key,
 			// so the slot is free and this send does not block.
-			permit <- struct{}{}
+			permits <- struct{}{}
 		}
 	}
 }
 
-// handleNextEvent waits for the next key or input event and applies it to the input state.
+// handleNextEvent waits for the next key or resize and applies the key to the input state.
 // It reports whether a key was consumed from keys.
 func (p *input) handleNextEvent(
 	ctx context.Context,
@@ -345,12 +334,6 @@ func (p *input) handleNextEvent(
 			return false, ok, errors.Join(err, p.clear(tio))
 		}
 		return done, ok, nil
-	case ev, ok := <-p.input:
-		done, err := p.handleInputEvent(ev, ok)
-		if err != nil {
-			return false, false, errors.Join(err, p.clear(tio))
-		}
-		return done, false, nil
 	case <-tio.OnResize:
 		// resize triggers a re-render with updated geometry
 		return false, false, nil
@@ -380,10 +363,16 @@ func (p *input) handleKeyEvent(ctx context.Context, ev term.KeyEvent, ok bool) (
 			p.reject(p.adjust(ev.Key))
 		}
 		return false, nil
+	case term.KeyEnter:
+		return p.confirmInput(), nil
+	case 0x7f: // backspace
+		p.deleteBeforeCursor()
+		return false, nil
 	case term.KeyEscape, term.KeyIgnored: // ignore other special keys
 		return false, nil
 	}
-	return p.applyInputEvent(p.decodeInputEvent(ev.Key)), nil
+	p.insertAtCursor(string(ev.Key))
+	return false, nil
 }
 
 // handleBufferedKeys applies keys returned together by one read in order, so
@@ -401,63 +390,19 @@ func (p *input) handleBufferedKeys(ctx context.Context, buf []byte) (bool, error
 	return false, nil
 }
 
-func (p *input) handleInputEvent(ev inputIncoming, ok bool) (bool, error) {
-	if !ok {
-		return false, fmt.Errorf("read: %w", io.EOF)
-	}
-	return p.applyInputEvent(ev), nil
-}
-
-func (p *input) emit(ev inputOutgoing) {
-	if p.eventSink == nil {
-		return
-	}
-	p.eventSink(ev)
-}
-
-// decodeInputEvent maps one terminal key to an input change or confirmation.
-func (p *input) decodeInputEvent(key rune) inputIncoming {
-	switch key {
-	case term.KeyEnter:
-		return inputConfirmed{}
-	case 0x7f: // backspace
-		runes := []rune(p.typed)
-		cursor := min(p.cursor, len(runes))
-		if cursor > 0 {
-			from := p.prevBoundary(cursor)
-			runes = append(runes[:from], runes[cursor:]...)
-			cursor = from
-		}
-		return inputChanged{
-			Text:   string(runes),
-			Cursor: &cursor,
-		}
-	default:
-		return p.insertAtCursor(string(key))
-	}
-}
-
-func (p *input) applyInputEvent(ev inputIncoming) bool {
-	switch typed := ev.(type) {
-	case inputChanged:
-		p.applyInputChanged(typed)
-	case inputConfirmed:
-		return p.confirmInput()
-	}
-	return false
-}
-
-// applyInputChanged updates text and caret, clearing rejection feedback only when text changes.
-func (p *input) applyInputChanged(ev inputChanged) {
+// setText replaces the text and moves the cursor to cursor. A nil cursor is
+// derived from the change in text length. Rejection feedback is cleared only
+// when the text changes.
+func (p *input) setText(text string, cursor *int) {
 	prevLen := utf8.RuneCountInString(p.typed)
 	prevCursor := p.cursor
-	if ev.Text != p.typed {
+	if text != p.typed {
 		p.rejection = ""
 	}
-	p.typed = ev.Text
+	p.typed = text
 	nextLen := utf8.RuneCountInString(p.typed)
-	if ev.Cursor != nil {
-		p.cursor = min(max(*ev.Cursor, 0), nextLen)
+	if cursor != nil {
+		p.cursor = min(max(*cursor, 0), nextLen)
 		return
 	}
 	switch {
@@ -490,7 +435,6 @@ func (p *input) confirmInput() bool {
 		return false
 	}
 	p.rejection = ""
-	p.emit(inputComplete{Value: p.typed})
 	return true
 }
 

@@ -199,5 +199,5 @@ func (f *facts) renderFactRow(row []factCell, colWidths []int) error {
 		f.rows = append(f.rows, headers)
 	}
 	f.rows = append(f.rows, values)
-	return f.flush(false)
+	return f.flush()
 }

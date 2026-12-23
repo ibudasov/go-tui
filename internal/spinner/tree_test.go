@@ -307,13 +307,9 @@ func TestNestedLogsAndEvents(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	events := make(chan spinnerEvent, 32)
 	out := terst.NewOutput(t)
 	terst.UseIO(t, nil, out)
-	s, err := NewSpinners(t.Context(), option.OpT(func(s *Spinners) error {
-		s.eventSink = func(ev spinnerEvent) { events <- ev }
-		return nil
-	}))
+	s, err := NewSpinners(t.Context())
 	assert.NoError(t, err)
 
 	parent, err := s.Add(t.Context(), WithPrefixf("deploy"))
@@ -353,16 +349,6 @@ func TestNestedLogsAndEvents(t *testing.T) {
 		{"spinner stopped", 0, "deploy", "stopped", nil, nil, nil}, // parent first, no record for web
 		{"spinner stopped", 1, "api", "stopped", &zero, &one, nil},
 	}, got)
-
-	var added []spinnerAdded
-	for len(events) > 0 {
-		if ev, ok := (<-events).(spinnerAdded); ok {
-			added = append(added, ev)
-		}
-	}
-	assert.Equal(t, 3, len(added))
-	assert.Equal(t, -1, added[0].Parent)
-	assert.Equal(t, 0, added[1].Parent)
 }
 
 func TestNestedTemplateDataCompiles(t *testing.T) {

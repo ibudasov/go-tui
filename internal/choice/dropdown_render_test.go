@@ -39,27 +39,6 @@ func TestDropdownRenderInitAndItems(t *testing.T) {
 	assert.True(t, len(d.active[d.displayed[0]]) > 0)
 }
 
-func TestDropdownRenderInitEmitsEvents(t *testing.T) {
-	d := newDropdown(t.Context())
-	d.Items = []any{"alpha", "beta"}
-	assert.NoError(t, d.parseTemplates())
-	io := tcommon.FixedTermIO(20, 6).IO()
-	var events []dropdownOutputEvent
-	d.eventSink = func(ev dropdownOutputEvent) {
-		events = append(events, ev)
-	}
-	_, err := d.renderInit(io)
-	assert.NoError(t, err)
-	assert.Equal(t, 3, len(events))
-	init, ok := events[0].(dropdownInit)
-	assert.True(t, ok)
-	assert.Equal(t, "Select from list", init.Label)
-	_, ok = events[1].(dropdownAppendItem)
-	assert.True(t, ok)
-	_, ok = events[2].(dropdownAppendItem)
-	assert.True(t, ok)
-}
-
 // bindDropdown binds templates and prompt chrome for tests that bypass run.
 func bindDropdown(t *testing.T, d *dropdown) {
 	t.Helper()

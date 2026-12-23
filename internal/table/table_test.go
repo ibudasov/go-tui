@@ -87,7 +87,7 @@ func TestTableRender(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestTableEmitsStructuredEvents(t *testing.T) {
+func TestTableRendersHeaderAndRows(t *testing.T) {
 	type row struct {
 		Name string
 		Age  int
@@ -97,41 +97,12 @@ func TestTableEmitsStructuredEvents(t *testing.T) {
 		{Name: "Bob", Age: 25},
 	}
 	buf := &bytes.Buffer{}
-	var events []tableEvent
-	err := Table(buf, "{{.Name}}\t{{.Age}}", data, option.OpT(func(tbl *table) error {
-		tbl.eventSink = func(ev tableEvent) {
-			events = append(events, ev)
-		}
-		return nil
-	}))
-	assert.NoError(t, err)
-	assert.Equal(t, "", buf.String())
-	assert.Equal(t, 4, len(events))
-
-	begin, ok := events[0].(tableBegin)
-	assert.True(t, ok)
-	assert.Equal(t, []tableColumnInfo{
-		{Header: "NAME", Kind: "string"},
-		{Header: "AGE", Kind: "int"},
-	}, begin.Columns)
-
-	first, ok := events[1].(tableRow)
-	assert.True(t, ok)
-	assert.Equal(t, []string{"Alice", "30"}, []string{
-		strings.TrimSpace(first.Cells[0]),
-		strings.TrimSpace(first.Cells[1]),
-	})
-
-	second, ok := events[2].(tableRow)
-	assert.True(t, ok)
-	assert.Equal(t, []string{"Bob", "25"}, []string{
-		strings.TrimSpace(second.Cells[0]),
-		strings.TrimSpace(second.Cells[1]),
-	})
-
-	end, ok := events[3].(tableEnd)
-	assert.True(t, ok)
-	assert.Equal(t, 2, end.Rows)
+	assert.NoError(t, Table(buf, "{{.Name}}\t{{.Age}}", data))
+	lines := strings.Split(strings.TrimRight(factPlain(buf.String()), "\n"), "\n")
+	assert.Equal(t, 3, len(lines))
+	assert.Equal(t, []string{"NAME", "AGE"}, strings.Fields(lines[0]))
+	assert.Equal(t, []string{"Alice", "30"}, strings.Fields(lines[1]))
+	assert.Equal(t, []string{"Bob", "25"}, strings.Fields(lines[2]))
 }
 
 func TestTableIterFetchError(t *testing.T) {
@@ -311,41 +282,51 @@ type tableFormatRow struct {
 	Amount int
 }
 
-// collectEvents runs a table render and returns emitted table events.
-func collectEvents[T any](t *testing.T, rowTmpl string, data []T, o ...option.Opt) []tableEvent {
+// collectCells adds rows to a table that never writes, and returns the cell
+// text of every row, the header first when headers are shown.
+func collectCells[T any](t *testing.T, rowTmpl string, data []T, o ...option.Opt) [][]string {
 	t.Helper()
-	var events []tableEvent
-	o = append(o, option.OpT(func(tbl *table) error {
-		tbl.eventSink = func(ev tableEvent) {
-			events = append(events, ev)
-		}
-		return nil
-	}))
-	err := Table(bytes.NewBuffer(nil), rowTmpl, data, o...)
-	assert.NoError(t, err)
-	return events
+	tbl := newCellTable[T](t, rowTmpl, len(data), o...)
+	for _, v := range data {
+		assert.NoError(t, tbl.add(v))
+	}
+	return tableCells(tbl)
 }
 
-func collectIterEvents[T any](t *testing.T, rowTmpl string, data []T, o ...option.Opt) []tableEvent {
+// collectIterCells is collectCells for rows yielded by an iterator.
+func collectIterCells[T any](t *testing.T, rowTmpl string, data []T, o ...option.Opt) [][]string {
 	t.Helper()
-	var events []tableEvent
-	o = append(o, option.OpT(func(tbl *table) error {
-		tbl.eventSink = func(ev tableEvent) {
-			events = append(events, ev)
-		}
-		return nil
-	}))
-	err := TableIter(bytes.NewBuffer(nil), rowTmpl, iterate(data), o...)
-	assert.NoError(t, err)
-	return events
+	tbl := newCellTable[T](t, rowTmpl, len(data), o...)
+	for v, err := range iterate(data) {
+		assert.NoError(t, err)
+		assert.NoError(t, tbl.add(v))
+	}
+	return tableCells(tbl)
 }
 
-// mustTableRow converts an event to a tableRow and fails the test when the type is unexpected.
-func mustTableRow(t *testing.T, ev tableEvent) tableRow {
+// newCellTable builds a table whose rows stay unwritten until tableCells reads them.
+func newCellTable[T any](t *testing.T, rowTmpl string, rows int, o ...option.Opt) *table {
 	t.Helper()
-	row, ok := ev.(tableRow)
-	assert.True(t, ok)
-	return row
+	o = append(o, option.OpT(func(tbl *table) error {
+		tbl.batchSize = rows + 1 // a batch flush would write the rows away
+		return nil
+	}))
+	tbl, err := newTable[T](io.Discard, rowTmpl, o...)
+	assert.NoError(t, err)
+	return tbl
+}
+
+// tableCells returns the cell text of the pending rows, in order.
+func tableCells(tbl *table) [][]string {
+	tbl.fitPending()
+	cells := make([][]string, len(tbl.rows))
+	for i, row := range tbl.rows {
+		cells[i] = make([]string, len(row))
+		for j, c := range row {
+			cells[i][j] = c.String()
+		}
+	}
+	return cells
 }
 
 // scaleSGR forces truecolor into buffers under the light preset, where the
@@ -398,16 +379,16 @@ func TestTableAutoRendersPointerReceiverStringer(t *testing.T) {
 	type row struct {
 		Status pointerStringerStruct
 	}
-	events := collectEvents(t, "", []row{{Status: pointerStringerStruct{Value: "ok"}}})
-	assert.Equal(t, "stringer:ok", strings.TrimSpace(mustTableRow(t, events[1]).Cells[0]))
+	cells := collectCells(t, "", []row{{Status: pointerStringerStruct{Value: "ok"}}})
+	assert.Equal(t, "stringer:ok", strings.TrimSpace(cells[1][0]))
 }
 
 func TestTableAutoRendersNilPointerStringer(t *testing.T) {
 	type row struct {
 		Status *pointerStringerStruct
 	}
-	events := collectEvents(t, "", []row{{}})
-	assert.Equal(t, "<nil>", strings.TrimSpace(mustTableRow(t, events[1]).Cells[0]))
+	cells := collectCells(t, "", []row{{}})
+	assert.Equal(t, "<nil>", strings.TrimSpace(cells[1][0]))
 }
 
 func TestFormattersHandleNilPointerFields(t *testing.T) {
@@ -417,13 +398,13 @@ func TestFormattersHandleNilPointerFields(t *testing.T) {
 	}
 	rate := 0.5
 	data := []row{{Name: "A", Rate: &rate}, {Name: "B"}}
-	events := collectEvents(t, "", data, WithFloat64AsPercent())
-	assert.Equal(t, "50%", strings.TrimSpace(mustTableRow(t, events[1]).Cells[1]))
-	assert.Equal(t, "", strings.TrimSpace(mustTableRow(t, events[2]).Cells[1]))
+	cells := collectCells(t, "", data, WithFloat64AsPercent())
+	assert.Equal(t, "50%", strings.TrimSpace(cells[1][1]))
+	assert.Equal(t, "", strings.TrimSpace(cells[2][1]))
 
-	events = collectEvents(t, "", data, WithColumnFormat("Rate", percentString))
-	assert.Equal(t, "50%", strings.TrimSpace(mustTableRow(t, events[1]).Cells[1]))
-	assert.Equal(t, "", strings.TrimSpace(mustTableRow(t, events[2]).Cells[1]))
+	cells = collectCells(t, "", data, WithColumnFormat("Rate", percentString))
+	assert.Equal(t, "50%", strings.TrimSpace(cells[1][1]))
+	assert.Equal(t, "", strings.TrimSpace(cells[2][1]))
 }
 
 func TestPercentStringTruncationBoundaries(t *testing.T) {
@@ -449,17 +430,17 @@ func TestTableScaleColorFollowsPhysicalCell(t *testing.T) {
 		Value int
 	}
 	data := []row{{"warm", 1}, {"a\nb", 100}, {"single", 50}}
-	events := collectEvents(t, "", data, WithColumnGreenRedScale("Value"), WithMultilineCells())
-	assertNoGreenRedScaleColor(t, lv, mustTableRow(t, events[1]).Cells[1])
+	cells := collectCells(t, "", data, WithColumnGreenRedScale("Value"), WithMultilineCells())
+	assertNoGreenRedScaleColor(t, lv, cells[1][1])
 	// multi-line record: value stays on the first physical row, continuation is plain
-	first := mustTableRow(t, events[2]).Cells
+	first := cells[2]
 	assert.Equal(t, "a", strings.TrimSpace(terst.StripSGR(first[0])))
 	assertScaledCellContains(t, first[1], lv[4], "100")
-	cont := mustTableRow(t, events[3]).Cells
+	cont := cells[3]
 	assert.Equal(t, "b", strings.TrimSpace(terst.StripSGR(cont[0])))
 	assertNoGreenRedScaleColor(t, lv, cont[0])
 	assertNoGreenRedScaleColor(t, lv, cont[1])
-	last := mustTableRow(t, events[4]).Cells
+	last := cells[4]
 	assertScaledCellContains(t, last[1], lv[2], "50")
 }
 
@@ -470,11 +451,11 @@ func TestTableMultilineCellsDisabledByDefault(t *testing.T) {
 		Value int
 	}
 	data := []row{{"a\nb", 1}, {"c\r\nd", 2}}
-	events := collectEvents(t, "", data, WithColumnGreenRedScale("Value"))
-	assert.Equal(t, 4, len(events))
-	first := mustTableRow(t, events[1]).Cells
+	cells := collectCells(t, "", data, WithColumnGreenRedScale("Value"))
+	assert.Equal(t, 3, len(cells))
+	first := cells[1]
 	assert.Equal(t, "a b", strings.TrimSpace(terst.StripSGR(first[0])))
-	second := mustTableRow(t, events[2]).Cells
+	second := cells[2]
 	assert.Equal(t, "c d", strings.TrimSpace(terst.StripSGR(second[0])))
 	assertScaledCellContains(t, second[1], lv[4], "2")
 }
@@ -504,11 +485,11 @@ func TestTableMultilineCellsTruncateEachLine(t *testing.T) {
 	// 3 visible characters, the truncation tailer and the cell padding
 	o := []option.Opt{WithMultilineCells(), WithMaxWidth(5)}
 
-	events := collectEvents(t, "{{.Text}}", data, o...)
-	assert.Equal(t, 8, len(events))
+	cells := collectCells(t, "{{.Text}}", data, o...)
+	assert.Equal(t, 7, len(cells))
 	var got []string
-	for _, ev := range events[1 : len(events)-1] {
-		got = append(got, strings.TrimSpace(mustTableRow(t, ev).Cells[0]))
+	for _, row := range cells[1:] {
+		got = append(got, strings.TrimSpace(row[0]))
 	}
 	assert.Equal(t, []string{"a", "bb", "ccc", "dd…", "ee…", "ff"}, got)
 
@@ -535,10 +516,10 @@ func TestTableTrailingLineBreakEndsRow(t *testing.T) {
 	data := []row{{"foo", "1"}, {"bar", "2"}}
 	for _, tmpl := range []string{"{{.Name}}\t{{.ID}}\n", "{{.Name}}\t{{.ID}}\r\n"} {
 		for _, o := range [][]option.Opt{nil, {WithMultilineCells()}} {
-			events := collectEvents(t, tmpl, data, o...)
-			assert.Equal(t, 4, len(events))
-			assert.Equal(t, "1", strings.TrimSpace(mustTableRow(t, events[1]).Cells[1]))
-			assert.Equal(t, "2", strings.TrimSpace(mustTableRow(t, events[2]).Cells[1]))
+			cells := collectCells(t, tmpl, data, o...)
+			assert.Equal(t, 3, len(cells))
+			assert.Equal(t, "1", strings.TrimSpace(cells[1][1]))
+			assert.Equal(t, "2", strings.TrimSpace(cells[2][1]))
 
 			buf := &bytes.Buffer{}
 			assert.NoError(t, Table(buf, tmpl, data, o...))
@@ -562,10 +543,6 @@ func TestTableEmptyFirstBatchColumnKeepsMinimumWidth(t *testing.T) {
 		tbl.suppressHeaders = true
 		return nil
 	})
-
-	events := collectEvents(t, "", data)
-	last := mustTableRow(t, events[len(events)-2]).Cells
-	assert.Equal(t, "…", strings.TrimSpace(last[1]))
 
 	buf := &bytes.Buffer{}
 	assert.NoError(t, TableAuto(buf, data, suppress))
@@ -668,4 +645,13 @@ func TestTableRemovedColorNamesNameTheirTemplate(t *testing.T) {
 	err = TableAuto(&bytes.Buffer{}, []row{{"a"}}, WithColumnTemplate("Name", `{{ red .Name }}`))
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), `column "Name" template:1: function "red" not defined`)
+}
+
+// headerTexts returns the plain text of the header cells.
+func headerTexts(header []string) []string {
+	out := make([]string, len(header))
+	for i, h := range header {
+		out[i] = strings.TrimSpace(terst.StripSGR(h))
+	}
+	return out
 }

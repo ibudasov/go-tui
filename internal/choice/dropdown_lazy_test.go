@@ -87,18 +87,10 @@ func TestDropdownHandleLazyItemOneReturnWhenDone(t *testing.T) {
 	assert.NoError(t, d.parseTemplates())
 	tio := tcommon.FixedTermIO(20, 6).IO()
 	frame := &bytes.Buffer{}
-	var events []dropdownOutputEvent
-	d.eventSink = func(ev dropdownOutputEvent) {
-		events = append(events, ev)
-	}
 	i, needsRender, err := d.handleLazyItem(tio, frame, 1, itPair{}, false)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, i)
 	assert.True(t, !needsRender)
-	assert.Equal(t, 1, len(events))
-	confirmed, ok := events[0].(dropdownConfirmed)
-	assert.True(t, ok)
-	assert.Equal(t, 0, confirmed.Selected)
 }
 
 func TestDropdownHandleLazyKeyEOF(t *testing.T) {
@@ -441,10 +433,10 @@ func TestDropdownLazyAppendAfterFilter(t *testing.T) {
 			_, _, err := d.handleLazyItem(tio, frame, 0, itPair{item: item}, true)
 			assert.NoError(t, err)
 		}
-		assert.Equal(t, -1, d.applyInputEvent(tio, dropdownFilteredWith{Prefix: "alp"}, 2, 6))
+		assert.Equal(t, -1, d.filterKey(tio, "alp", 2, 6))
 		assert.Equal(t, []int{0}, d.relevant)
 		if matches.filter != "alp" {
-			assert.Equal(t, -1, d.applyInputEvent(tio, dropdownFilteredWith{Prefix: matches.filter}, 2, 6))
+			assert.Equal(t, -1, d.filterKey(tio, matches.filter, 2, 6))
 		}
 		_, _, err := d.handleLazyItem(tio, frame, 0, itPair{item: "alpine"}, true)
 		assert.NoError(t, err)

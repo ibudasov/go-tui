@@ -234,61 +234,6 @@ func TestSpinnersMustAddBackgroundPanics(t *testing.T) {
 	s.MustAddBackground()
 }
 
-func TestSpinnersEmitStructuredEvents(t *testing.T) {
-	events := make(chan spinnerEvent, 32)
-	_, _, opts := testIOforSpinners(t, 12, 4, option.OpT(func(s *Spinners) error {
-		s.eventSink = func(ev spinnerEvent) {
-			events <- ev
-		}
-		return nil
-	}))
-	s, err := NewSpinners(t.Context(), opts)
-	assert.NoError(t, err)
-	defer s.Close()
-
-	_, ok := terst.Recv(t, events).(spinnerGroupInit)
-	assert.True(t, ok)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	first, err := s.Add(ctx, WithPrefixf("task-1"))
-	assert.NoError(t, err)
-
-	added, ok := terst.Recv(t, events).(spinnerAdded)
-	assert.True(t, ok)
-	assert.Equal(t, "task-1", added.Name)
-	assert.Equal(t, 0, added.Index)
-
-	first.Update("running")
-	updated, ok := terst.Recv(t, events).(spinnerUpdated)
-	assert.True(t, ok)
-	assert.Equal(t, 0, updated.Index)
-	assert.Equal(t, "running", updated.Message)
-
-	err = first.Close()
-	assert.NoError(t, err)
-	removed, ok := terst.Recv(t, events).(spinnerRemoved)
-	assert.True(t, ok)
-	assert.Equal(t, 0, removed.Index)
-
-	second, err := s.Add(ctx, WithPrefixf("task-2"))
-	assert.NoError(t, err)
-	added, ok = terst.Recv(t, events).(spinnerAdded)
-	assert.True(t, ok)
-	assert.Equal(t, "task-2", added.Name)
-	assert.Equal(t, 1, added.Index)
-
-	second.Fail(errors.New("boom"))
-	failed, ok := terst.Recv(t, events).(spinnerFailed)
-	assert.True(t, ok)
-	assert.Equal(t, 1, failed.Index)
-	assert.Equal(t, "boom", failed.Error)
-
-	s.Close()
-	_, ok = terst.Recv(t, events).(spinnerGroupClosed)
-	assert.True(t, ok)
-}
-
 func TestSpinnersLogFallback(t *testing.T) {
 	var logs bytes.Buffer
 	previous := slog.Default()

@@ -96,92 +96,29 @@ func TestInputOptWrongType(t *testing.T) {
 	}
 }
 
-func TestInputRunEmitsLifecycleEvents(t *testing.T) {
+func TestInputRunAcceptsTypedText(t *testing.T) {
 	i := newInput(t.Context(), "Label")
-	i.in = terst.NewKeys(t, "x", terst.KeyEnter)
+	i.in = terst.NewKeys(t, "remote", terst.KeyEnter)
 	var out bytes.Buffer
 	i.out = &out
 	i.makeTermIO = tcommon.FixedTermIO(20, 2)
-	var events []inputOutgoing
-	i.eventSink = func(ev inputOutgoing) {
-		events = append(events, ev)
-	}
-	got, err := i.run(i.ctx)
-	assert.NoError(t, err)
-	assert.Equal(t, "x", got)
-	assert.Equal(t, 2, len(events))
-	_, ok := events[0].(inputInit)
-	assert.True(t, ok)
-	_, ok = events[1].(inputComplete)
-	assert.True(t, ok)
-}
-
-func TestInputRunConsumesInputChannelEvents(t *testing.T) {
-	i := newInput(t.Context(), "Label")
-	input := make(chan inputIncoming, 2)
-	input <- inputChanged{Text: "remote"}
-	input <- inputConfirmed{}
-	i.input = input
-	var out bytes.Buffer
-	i.out = &out
-	i.makeTermIO = func(in io.Reader, out io.Writer) (*term.IO, error) {
-		return &term.IO{
-			In:      bytes.NewBuffer(nil),
-			Out:     out,
-			Width:   20,
-			Height:  2,
-			Restore: func() error { return nil },
-		}, nil
-	}
-	var events []inputOutgoing
-	i.eventSink = func(ev inputOutgoing) {
-		events = append(events, ev)
-	}
 	got, err := i.run(i.ctx)
 	assert.NoError(t, err)
 	assert.Equal(t, "remote", got)
 	assert.Equal(t, "remote", i.typed)
 	assert.Equal(t, 6, i.cursor)
-	assert.Equal(t, 2, len(events))
-	_, ok := events[0].(inputInit)
-	assert.True(t, ok)
-	completed, ok := events[1].(inputComplete)
-	assert.True(t, ok)
-	assert.Equal(t, "remote", completed.Value)
 }
 
 func TestInputRunWithNonEmptyIgnoresEmptyConfirmation(t *testing.T) {
 	i := newInput(t.Context(), "Label")
-	input := make(chan inputIncoming, 3)
-	input <- inputConfirmed{}
-	input <- inputChanged{Text: "remote"}
-	input <- inputConfirmed{}
-	i.input = input
+	i.in = terst.NewKeys(t, terst.KeyEnter, "remote", terst.KeyEnter)
 	assert.NoError(t, WithNonEmpty()(i))
 	var out bytes.Buffer
 	i.out = &out
-	i.makeTermIO = func(in io.Reader, out io.Writer) (*term.IO, error) {
-		return &term.IO{
-			In:      bytes.NewBuffer(nil),
-			Out:     out,
-			Width:   20,
-			Height:  2,
-			Restore: func() error { return nil },
-		}, nil
-	}
-	var events []inputOutgoing
-	i.eventSink = func(ev inputOutgoing) {
-		events = append(events, ev)
-	}
+	i.makeTermIO = tcommon.FixedTermIO(20, 2)
 	got, err := i.run(i.ctx)
 	assert.NoError(t, err)
 	assert.Equal(t, "remote", got)
-	assert.Equal(t, 2, len(events))
-	_, ok := events[0].(inputInit)
-	assert.True(t, ok)
-	completed, ok := events[1].(inputComplete)
-	assert.True(t, ok)
-	assert.Equal(t, "remote", completed.Value)
 }
 
 // regression: readEvents goroutine must not exit on pasteTextError
@@ -468,16 +405,16 @@ func TestInputShowAnswerRendersControlsSafely(t *testing.T) {
 	assert.Equal(t, "a␍b\n", out.String())
 }
 
-func TestInputChangedWithCursor(t *testing.T) {
+func TestSetTextWithCursor(t *testing.T) {
 	i := &input{typed: "abc", cursor: 3}
 	cursor := 1
-	i.applyInputEvent(inputChanged{Text: "abcd", Cursor: &cursor})
+	i.setText("abcd", &cursor)
 	assert.Equal(t, 1, i.cursor)
 	cursor = 10
-	i.applyInputEvent(inputChanged{Text: "ab", Cursor: &cursor})
+	i.setText("ab", &cursor)
 	assert.Equal(t, 2, i.cursor)
-	// a text-only event derives the cursor from the change in length
-	i.applyInputEvent(inputChanged{Text: "abx"})
+	// without a cursor, it is derived from the change in text length
+	i.setText("abx", nil)
 	assert.Equal(t, 3, i.cursor)
 }
 

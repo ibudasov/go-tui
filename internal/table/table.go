@@ -41,8 +41,6 @@ type table struct {
 	colMinWidth      int
 	locked           bool
 	consumed         int
-	eventSink        func(tableEvent)
-	ended            bool
 	autoTemplate     bool
 	suppressHeaders  bool
 	multilineCells   bool
@@ -151,7 +149,7 @@ func (t *table) finish() error {
 			}
 		}
 	}
-	return t.flush(true)
+	return t.flush()
 }
 
 // bind captures the installed theme and binds it to the writer without
@@ -197,7 +195,7 @@ func (t *table) Append(v any) error {
 	}
 	t.consumed++
 	if t.consumed%t.batchSize == 0 {
-		err = t.flush(false)
+		err = t.flush()
 		if err != nil {
 			return fmt.Errorf("flush: %w", err)
 		}
@@ -294,38 +292,6 @@ func (t *table) addRow(texts []ansi.Text) {
 	t.pending = append(t.pending, row)
 }
 
-func (t *table) emit(ev tableEvent) {
-	if t.eventSink == nil {
-		return
-	}
-	t.eventSink(ev)
-}
-
-func (t *table) flush(final bool) error {
-	t.fitPending()
-	if t.eventSink != nil {
-		t.flushEvents(final)
-
-		return nil
-	}
-	return t.flushRows()
-}
-
-func (t *table) flushEvents(final bool) {
-	for _, row := range t.rows {
-		cells := make([]string, len(row))
-		for i, c := range row {
-			cells[i] = c.String()
-		}
-		t.emit(tableRow{Cells: cells})
-	}
-	if final && !t.ended {
-		t.ended = true
-		t.emit(tableEnd{Rows: t.consumed})
-	}
-	t.rows = t.rows[:0]
-}
-
 func (t *table) flushRows() error {
 	buf := &bytes.Buffer{}
 	for i, row := range t.rows {
@@ -347,4 +313,9 @@ func (t *table) flushRows() error {
 	t.rows = t.rows[:0]
 
 	return nil
+}
+
+func (t *table) flush() error {
+	t.fitPending()
+	return t.flushRows()
 }

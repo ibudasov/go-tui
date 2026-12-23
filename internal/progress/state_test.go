@@ -33,5 +33,4 @@ func TestProgressStateIncrementCalculatesElapsedFromNow(t *testing.T) {
 	now := start.Add(3 * time.Second)
 	p.increment(now)
 	assert.Equal(t, 3*time.Second, p.elapsed)
-	assert.Equal(t, int64(3), p.metricsSnapshot().Elapsed)
 }

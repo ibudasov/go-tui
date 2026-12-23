@@ -139,86 +139,6 @@ func TestProgressbarTickRenders(t *testing.T) {
 	assert.Contains(t, terst.StripSGR(second), "download  75% ")
 }
 
-func TestProgressbarEmitsStructuredEvents(t *testing.T) {
-	_, frames := tcommon.UseFrames(t)
-	ticks := make(chan time.Time)
-	start := time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC)
-	now := start
-	events := make(chan progressEvent, 16)
-
-	p, err := newStartedProgressBar(t.Context(), "download", 20,
-		option.OpT(func(pb *Progressbar) error {
-			pb.eventSink = func(ev progressEvent) {
-				events <- ev
-			}
-			pb.now = func() time.Time { return now }
-			pb.redrawAt = start
-			pb.ticks = ticks
-			pb.ticker = time.NewTicker(time.Hour)
-			pb.makeTermIO = tcommon.FixedTermIO(40, 1)
-			return nil
-		}),
-	)
-	assert.NoError(t, err)
-
-	initEv, ok := terst.Recv(t, events).(progressInit)
-	assert.True(t, ok)
-	assert.Equal(t, "download", initEv.Label)
-	assert.Equal(t, int64(20), initEv.Max)
-
-	p.Add(10)
-
-	now = start.Add(time.Second)
-	terst.Send(t, ticks, now)
-	frames.Next()
-	metrics, ok := terst.Recv(t, events).(progressUpdate)
-	assert.True(t, ok)
-	assert.Equal(t, int64(1), metrics.Remaining)
-	assert.Equal(t, int64(1), metrics.Elapsed)
-
-	assert.NoError(t, p.Close())
-	closed, ok := terst.Recv(t, events).(progressClosed)
-	assert.True(t, ok)
-	assert.Equal(t, "download", closed.Label)
-}
-
-func TestProgressbarDoneEmitsClosed(t *testing.T) {
-	_, frames := tcommon.UseFrames(t)
-	ticks := make(chan time.Time)
-	start := time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC)
-	now := start
-	events := make(chan progressEvent, 16)
-
-	p, err := newStartedProgressBar(t.Context(), "sync", 2,
-		option.OpT(func(pb *Progressbar) error {
-			pb.eventSink = func(ev progressEvent) {
-				events <- ev
-			}
-			pb.now = func() time.Time { return now }
-			pb.redrawAt = start
-			pb.ticks = ticks
-			pb.ticker = time.NewTicker(time.Hour)
-			pb.makeTermIO = tcommon.FixedTermIO(40, 1)
-			return nil
-		}),
-	)
-	assert.NoError(t, err)
-
-	_, ok := terst.Recv(t, events).(progressInit)
-	assert.True(t, ok)
-
-	p.Add(2)
-
-	now = start.Add(time.Second)
-	terst.Send(t, ticks, now)
-	frames.Next()
-	_, ok = terst.Recv(t, events).(progressUpdate)
-	assert.True(t, ok)
-	closed, ok := terst.Recv(t, events).(progressClosed)
-	assert.True(t, ok)
-	assert.Equal(t, "sync", closed.Label)
-}
-
 func TestNewMaxProgressBar(t *testing.T) {
 	p, err := NewMaxProgressBar(t.Context(), "max", 3)
 	assert.NoError(t, err)
@@ -682,7 +602,7 @@ func TestProgressbarStopRestoreError(t *testing.T) {
 func TestMetricsSnapshotZeroMax(t *testing.T) {
 	for _, current := range []int64{0, 5} {
 		p := &progressState{currentNum: current}
-		got := p.metricsSnapshot().Complete
+		got := p.completion()
 		if got != 0 {
 			t.Fatalf("current=%d: Complete = %v, want 0", current, got)
 		}

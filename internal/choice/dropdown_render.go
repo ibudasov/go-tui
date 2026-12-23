@@ -156,7 +156,6 @@ func (d *dropdown) renderInit(io *term.IO) (longest int, err error) {
 	if len(d.displayed) > 0 {
 		return d.longest, nil // already initialized
 	}
-	d.emit(dropdownInit{Label: d.Label})
 	d.trie = trie.NewTrie()
 	d.active = make([]ansi.Text, len(d.Items))
 	d.activeWidths = make([]int, len(d.Items))

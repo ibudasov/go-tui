@@ -62,7 +62,6 @@ func NewSpinners(ctx context.Context, opt ...option.Opt) (*Spinners, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.emit(spinnerGroupInit{})
 	started = true
 	go s.start(s.ctx) //nolint:contextcheck // s.ctx derives from ctx and is canceled by Close
 	return s, nil

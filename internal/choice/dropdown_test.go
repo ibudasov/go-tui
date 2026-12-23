@@ -378,19 +378,15 @@ func TestDropdownRunIgnoresSpecialKeys(t *testing.T) {
 	assert.Equal(t, "", string(d.typed))
 }
 
-func TestDropdownRunConsumesInputEvents(t *testing.T) {
+func TestDropdownRunConfirmsWithEnter(t *testing.T) {
 	d := newDropdown(t.Context())
 	d.Items = []any{"one", "two"}
-	d.in = bytes.NewBuffer(nil)
+	d.in = terst.NewKeys(t, terst.KeyEnter)
 	d.out = &bytes.Buffer{}
-	input := make(chan dropdownInputEvent, 1)
-	input <- dropdownInputConfirmed{Index: 1}
-	close(input)
-	d.input = input
 	d.makeTermIO = tcommon.FixedTermIO(20, 6)
 	idx, err := d.dropdownIndex(t.Context())
 	assert.NoError(t, err)
-	assert.Equal(t, 1, idx)
+	assert.Equal(t, 0, idx)
 }
 
 func TestDropdownRunOneReturn(t *testing.T) {
@@ -530,32 +526,28 @@ func TestDropdownShowAnswerWriteError(t *testing.T) {
 	assert.Error(t, d.themedAnswer("Label", 0))
 }
 
-func TestDropdownRunMainConsumesInputChannel(t *testing.T) {
+func TestDropdownRunMainConfirmsWithEnter(t *testing.T) {
 	d := newDropdown(t.Context())
 	d.trie = trie.NewTrie()
 	d.trie.Add(ansi.Text("a"), 0)
 	d.Items = []any{"a"}
 	d.relevant = []int{0}
 	d.displayed = []int{0}
-	input := make(chan dropdownInputEvent, 1)
-	input <- dropdownInputConfirmed{Index: 0}
-	d.input = input
 	io := tcommon.FixedTermIO(10, 4).IO()
+	io.In = terst.NewKeys(t, terst.KeyEnter)
 	frame := bytes.NewBuffer(nil)
 	i, err := d.runMain(d.Ctx, io, frame, 1, 1)
 	assert.NoError(t, err)
 	assert.Equal(t, 0, i)
 }
 
-func TestDropdownRunMainRejectsInvalidConfirmedIndex(t *testing.T) {
+func TestDropdownRunMainIgnoresEnterWithoutRows(t *testing.T) {
 	d := newDropdown(t.Context())
 	d.Items = []any{"a"}
-	d.relevant = []int{0}
-	d.displayed = []int{0}
-	input := make(chan dropdownInputEvent, 1)
-	input <- dropdownInputConfirmed{Index: 5}
-	d.input = input
+	d.relevant = nil
+	d.displayed = nil
 	io := tcommon.FixedTermIO(10, 4).IO()
+	io.In = terst.NewKeys(t, terst.KeyEnter)
 	frame := bytes.NewBuffer(nil)
 	i, err := d.runMain(d.Ctx, io, frame, 1, 1)
 	assert.NoError(t, err)
@@ -597,27 +589,6 @@ func TestDropdownLoadItemDone(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, d.itItems == nil)
 	assert.True(t, d.iterDone)
-}
-
-func TestDropdownAddItemEmitsAppendEvent(t *testing.T) {
-	d := newDropdown(t.Context())
-	d.Items = []any{"seed"}
-	bindDropdown(t, d)
-	tio := tcommon.FixedTermIO(20, 2).IO()
-	_, err := d.renderInit(tio)
-	assert.NoError(t, err)
-	var events []dropdownOutputEvent
-	d.eventSink = func(ev dropdownOutputEvent) {
-		events = append(events, ev)
-	}
-	err = d.addItem(tio.Height, "next")
-	assert.NoError(t, err)
-	assert.Equal(t, 1, len(events))
-	appended, ok := events[0].(dropdownAppendItem)
-	assert.True(t, ok)
-	assert.Equal(t, "next", appended.Item)
-	assert.Equal(t, 1, appended.Index)
-	assert.Contains(t, appended.Text, "next")
 }
 
 func TestDropdownLoadItemError(t *testing.T) {
@@ -800,32 +771,6 @@ func TestDropdownIndexUniqueDefaultReturnsOriginalIndex(t *testing.T) {
 		fixedTermOpt(), option.WithDefault("a"))
 	assert.NoError(t, err)
 	assert.Equal(t, "a", v)
-}
-
-func TestDropdownFilterEventsIgnoreRankingOrder(t *testing.T) {
-	d := newDropdown(t.Context())
-	assert.NoError(t, option.WithDefault("ap")(d))
-	bindDropdown(t, d)
-	tio := tcommon.FixedTermIO(20, 6).IO()
-	frame := &bytes.Buffer{}
-	for _, item := range []string{"banana", "apricot", "apple"} {
-		_, _, err := d.handleLazyItem(tio, frame, 0, itPair{item: item}, true)
-		assert.NoError(t, err)
-	}
-	var events []dropdownFilterChanged
-	d.eventSink = func(ev dropdownOutputEvent) {
-		f, ok := ev.(dropdownFilterChanged)
-		if ok {
-			events = append(events, f)
-		}
-	}
-	d.applyInputEvent(tio, dropdownFilteredWith{Prefix: "a"}, 3, 6)
-	d.applyInputEvent(tio, dropdownFilteredWith{Prefix: "apr"}, 3, 6)
-	assert.Equal(t, 2, len(events))
-	assert.Equal(t, []int{0}, events[0].Removed)
-	assert.Equal(t, []int(nil), events[0].Added)
-	assert.Equal(t, []int{2}, events[1].Removed)
-	assert.Equal(t, []int(nil), events[1].Added)
 }
 
 func TestDropdownEagerRedrawsOnResizeWhileIdle(t *testing.T) {

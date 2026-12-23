@@ -113,10 +113,6 @@ func (p *Progressbar) startTerminal(ctx context.Context) error {
 	}
 	p.startedAt = p.now()
 	p.redrawAt = p.startedAt
-	p.emit(progressInit{
-		Label: p.label.String(),
-		Max:   p.maxNum,
-	})
 	go p.start(p.ctx) //nolint:contextcheck // p.ctx derives from ctx and is canceled by Close
 	return nil
 }
@@ -141,7 +137,6 @@ type Progressbar struct {
 	rendered     bool
 	// rowWidths are the columns of every row of the last written frame.
 	rowWidths     []int
-	eventSink     func(progressEvent)
 	workers       int
 	activeMu      sync.Mutex
 	labels        render.Labels
@@ -323,13 +318,6 @@ func (p *Progressbar) effectiveWorkers(total int) int {
 	return workers
 }
 
-func (p *Progressbar) emit(ev progressEvent) {
-	if p.eventSink == nil {
-		return
-	}
-	p.eventSink(ev)
-}
-
 func (p *Progressbar) start(ctx context.Context) {
 	defer func() {
 		// p.err is published to Close by closing p.stopped
@@ -343,7 +331,6 @@ func (p *Progressbar) start(ctx context.Context) {
 		if p.stopped != nil {
 			close(p.stopped)
 		}
-		p.emit(progressClosed{Label: p.label.String()})
 	}()
 	frame := bytes.NewBuffer(make([]byte, 2*p.io.Width))
 	frame.Reset()
@@ -417,7 +404,6 @@ func (p *Progressbar) remoteFrame() {
 		out.WriteString(backend.PlainText(row.String()))
 	}
 	p.remote(out.String())
-	p.emit(p.metricsSnapshot())
 }
 
 // tick refreshes geometry, composes the rows of the bar from one snapshot
@@ -456,7 +442,6 @@ func (p *Progressbar) tick(frame *bytes.Buffer) bool {
 	}
 	p.rendered = true
 	p.rowWidths = widths
-	p.emit(p.metricsSnapshot())
 	return p.isDone()
 }
 

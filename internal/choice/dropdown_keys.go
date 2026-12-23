@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"unicode/utf8"
 
@@ -51,11 +50,6 @@ func (d *dropdown) setItem(i int, item any) error {
 	d.activeWidths[i] = d.active[i].Width()
 	d.widths[i] = d.inactive[i].Width()
 	d.longest = max(d.longest, d.widths[i], d.activeWidths[i])
-	d.emit(dropdownAppendItem{
-		Item:  item,
-		Index: i,
-		Text:  d.inactive[i].String(),
-	})
 	return nil
 }
 
@@ -145,7 +139,8 @@ func (d *dropdown) matching(prefix string) []int {
 	return relevant
 }
 
-// pressKeyRune updates dropdown state for an already-read key.
+// pressKeyRune updates dropdown state for an already-read key. It returns the
+// position in relevant that the key confirms, or -1 to keep the dropdown open.
 func (d *dropdown) pressKeyRune(io *term.IO, key rune, displayed, space int) int {
 	switch key {
 	case '↑':
@@ -156,69 +151,30 @@ func (d *dropdown) pressKeyRune(io *term.IO, key rune, displayed, space int) int
 		return -1
 	case term.KeyEscape, term.KeyIgnored:
 		return -1
-	}
-	ev := d.decodeInputEvent(key)
-	return d.applyInputEvent(io, ev, displayed, space)
-}
-
-func (d *dropdown) applyInputEvent(io *term.IO, ev dropdownInputEvent, displayed, space int) int {
-	prev := d.snapshotState()
-	switch typed := ev.(type) {
-	case dropdownInputConfirmed:
-		if typed.Index < 0 || typed.Index >= len(d.Items) {
+	case term.KeyEnter:
+		pos := d.offset + d.selected
+		if pos < 0 || pos >= len(d.relevant) {
 			return -1
 		}
-		pos := -1
-		for i, idx := range d.relevant {
-			if idx == typed.Index {
-				pos = i
-				break
-			}
-		}
-		if pos < 0 {
-			return -1
-		}
-		d.emit(dropdownConfirmed{Selected: typed.Index})
 		return pos
-	case dropdownFilteredWith:
-		done := d.filterWith(typed.Prefix, displayed, space, io.Height/2)
-		if done {
-			d.emitStateChanges(prev)
-			d.emit(dropdownConfirmed{Selected: d.relevant[0]})
-			return 0
+	case 0x7f: // backspace
+		next := []rune(string(d.typed))
+		if len(next) > 0 {
+			next = next[:len(next)-1]
 		}
+		return d.filterKey(io, string(next), displayed, space)
 	default:
-		d.emitStateChanges(prev)
-		return -1
+		return d.filterKey(io, string(d.typed)+string(key), displayed, space)
 	}
-	d.emitStateChanges(prev)
-	return -1
 }
 
-// pressKeyFromInput reads the next event from the pre-supplied input channel and applies it.
-func (d *dropdown) pressKeyFromInput(tio *term.IO, frame *bytes.Buffer, space, displayed int) (int, error) {
-	var ev dropdownInputEvent
-	select {
-	case e, ok := <-d.input:
-		if !ok {
-			return -1, io.EOF
-		}
-		ev = e
-	case <-tio.OnResize:
-		return -1, tio.Clear(space, frame)
+// filterKey replaces the filter text. It returns 0 when a single match can
+// answer right away, and -1 otherwise.
+func (d *dropdown) filterKey(io *term.IO, text string, displayed, space int) int {
+	if d.filterWith(text, displayed, space, io.Height/2) {
+		return 0
 	}
-	err := tio.Clear(space, frame)
-	if err != nil {
-		return -1, err
-	}
-	i := d.applyInputEvent(tio, ev, displayed, space)
-	if i >= 0 {
-		// the caller clears the frame once; a second clear would start at
-		// its top and erase the rows above it
-		frame.Reset()
-		return i, nil
-	}
-	return -1, nil
+	return -1
 }
 
 // pressKey applies the next key, or clears the frame on resize so the caller
@@ -229,9 +185,6 @@ func (d *dropdown) pressKey(
 	frame *bytes.Buffer,
 	space, displayed int,
 ) (i int, err error) {
-	if d.input != nil {
-		return d.pressKeyFromInput(tio, frame, space, displayed)
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	keys := tio.ReadEvents(ctx, nil)
@@ -258,7 +211,7 @@ func (d *dropdown) pressKey(
 	}
 	i = d.pressKeyRune(tio, ev.Key, displayed, space)
 	if i >= 0 {
-		// the caller clears the frame once, see pressKeyFromInput
+		// the caller clears the frame once, so a second clear would erase rows above it
 		frame.Reset()
 		return i, nil
 	}
