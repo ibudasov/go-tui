@@ -492,7 +492,7 @@ func TestProgressStyleValidation(t *testing.T) {
 		style theme.Progress
 		want  string
 	}{
-		{theme.Progress{Interval: -1}, "theme.Progress.Interval: -1ns: must not be negative"},
+		{theme.Progress{Interval: -time.Second}, "theme.Progress.Interval: -1s: must not be negative"},
 		{theme.Progress{MinBarWidth: -1}, "theme.Progress.MinBarWidth: -1: must not be negative"},
 		{theme.Progress{MaxBarWidth: -1}, "theme.Progress.MaxBarWidth: -1: must not be negative"},
 		{theme.Progress{MinBarWidth: 5, MaxBarWidth: 4}, "theme.Progress.MaxBarWidth: 4: below MinBarWidth 5"},

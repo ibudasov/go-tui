@@ -12,6 +12,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/nfx/go-tui/internal/ansi"
+	"github.com/nfx/go-tui/internal/backend"
+	"github.com/nfx/go-tui/internal/color"
+	"github.com/nfx/go-tui/internal/errs"
 	"github.com/nfx/go-tui/internal/option"
 	"github.com/nfx/go-tui/internal/render"
 	"github.com/nfx/go-tui/internal/term"
@@ -85,16 +88,23 @@ func (i *input) SetDefault(d any) {
 	i.cursor = utf8.RuneCountInString(i.typed)
 }
 
+// newInput captures the workflow theme and acquires streams for local prompts.
 func newInput(ctx context.Context, label string) *input {
-	in, out := term.DefaultStreams(ctx)
-	return &input{
+	compiled := term.Default.CurrentTheme()
+	binding := backend.FromContext(ctx)
+	if binding != nil {
+		compiled = binding.Theme
+	}
+	i := &input{
 		ctx:        ctx,
-		out:        out,
-		in:         in,
 		Label:      label,
-		theme:      term.Default.CurrentTheme(),
+		theme:      compiled,
 		makeTermIO: term.MakePromptIO,
 	}
+	if binding == nil {
+		i.in, i.out = term.DefaultStreams(ctx)
+	}
+	return i
 }
 
 func (i *input) read(ctx context.Context, o ...option.Opt) (string, error) {
@@ -102,7 +112,17 @@ func (i *input) read(ctx context.Context, o ...option.Opt) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !term.OutputIsTerminal(i.out) {
+	binding := backend.FromContext(ctx)
+	if binding != nil {
+		if i.Password {
+			return "", errs.ErrUnsupportedPlatform
+		}
+		return i.readFromBackend(ctx, binding.Backend)
+	}
+	if i.in == nil || i.out == nil {
+		i.in, i.out = term.DefaultStreams(ctx)
+	}
+	if !term.Default.OutputIsTerminalFor(ctx, i.out) {
 		return i.answerFromDefault(ctx)
 	}
 	out, err := i.run(ctx)
@@ -116,6 +136,81 @@ func (i *input) read(ctx context.Context, o ...option.Opt) (string, error) {
 	return out, nil
 }
 
+// readFromBackend accepts only the exact candidate approved by widget validation.
+func (i *input) readFromBackend(ctx context.Context, impl backend.Backend) (string, error) {
+	err := ctx.Err()
+	if err != nil {
+		return "", err
+	}
+	var acceptedValue string
+	accepted := false
+	request, err := i.backendPresentation()
+	if err != nil {
+		return "", err
+	}
+	err = impl.Reader(ctx, *request, func(ctx context.Context, answer backend.Answer) bool {
+		accepted = false
+		value := answer.Text
+		if answer.UseDefault {
+			if !i.def.Set {
+				return false
+			}
+			value = i.typed
+		}
+		err := i.validate(ctx, value)
+		if err != nil {
+			return false
+		}
+		acceptedValue = value
+		accepted = true
+		return true
+	})
+	if err != nil {
+		return "", err
+	}
+	err = ctx.Err()
+	if err != nil {
+		return "", err
+	}
+	if !accepted {
+		return "", fmt.Errorf("%w: text backend completed without accepted input", errs.ErrBug)
+	}
+	return acceptedValue, nil
+}
+
+// backendPresentation renders the input label and generic validation feedback.
+func (i *input) backendPresentation() (*backend.Input, error) {
+	look := i.theme.Bind(color.ProfilePlain, color.Background{})
+	slots := i.slots()
+	label, err := slots.Label.Bind(look.Funcs)
+	if err != nil {
+		return nil, err
+	}
+	text, err := label.Render(render.LabelView{Label: ansi.Text(i.Label).String()})
+	if err != nil {
+		return nil, err
+	}
+	request := &backend.Input{
+		Label:      backend.PlainText(text.String()),
+		HasDefault: i.def.Set,
+		HideAnswer: i.hidesAnswer(),
+	}
+	if slots.Feedback == nil {
+		return request, nil
+	}
+	feedback, err := slots.Feedback.Bind(look.Funcs)
+	if err != nil {
+		return nil, err
+	}
+	message, err := feedback.Render(render.FeedbackView{Message: "That answer was not accepted."})
+	if err != nil {
+		return nil, err
+	}
+	value := backend.PlainText(message.String())
+	request.RetryText = &value
+	return request, nil
+}
+
 // answerFromDefault answers without a terminal: it reads no input and prints
 // nothing. The default goes through the rules once, and a rejection is an error.
 func (i *input) answerFromDefault(ctx context.Context) (string, error) {
@@ -126,17 +221,34 @@ func (i *input) answerFromDefault(ctx context.Context) (string, error) {
 	if !i.def.Set {
 		return "", option.NoDefault(i.Label)
 	}
-	for _, rule := range i.rules {
-		err = rule(ctx, i.typed)
-		if cerr := ctx.Err(); cerr != nil {
-			return "", cerr
-		}
-		if err != nil {
-			// the text itself stays out of the error, it may be a secret
-			return "", option.BadDefault("is rejected: %w", err)
-		}
+	err = i.validate(ctx, i.typed)
+	cerr := ctx.Err()
+	if cerr != nil {
+		return "", cerr
+	}
+	if err != nil {
+		// the text itself stays out of the error, it may be a secret
+		return "", option.BadDefault("is rejected: %w", err)
 	}
 	return i.typed, nil
+}
+
+// validate applies prompt rules once, in their configured order.
+func (i *input) validate(ctx context.Context, value string) error {
+	if len(i.rules) == 0 {
+		return nil
+	}
+	for _, rule := range i.rules {
+		err := ctx.Err()
+		if err != nil {
+			return err
+		}
+		err = rule(ctx, value)
+		if err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 func (i *input) showAnswer() error {
@@ -369,18 +481,13 @@ func (p *input) applyInputChanged(ev inputChanged) {
 // confirmInput accepts the typed text when every rule passes. A rejection keeps
 // the text and shows the reason; cancellation is reported by the event loop.
 func (p *input) confirmInput() bool {
-	for _, rule := range p.rules {
+	err := p.validate(p.ctx, p.typed)
+	if err != nil {
 		if p.ctx.Err() != nil {
 			return false
 		}
-		err := rule(p.ctx, p.typed)
-		if p.ctx.Err() != nil {
-			return false
-		}
-		if err != nil {
-			p.reject(err)
-			return false
-		}
+		p.reject(err)
+		return false
 	}
 	p.rejection = ""
 	p.emit(inputComplete{Value: p.typed})
